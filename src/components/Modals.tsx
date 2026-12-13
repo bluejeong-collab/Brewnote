@@ -45,6 +45,8 @@ const AddBeanModal: React.FC = () => {
   const [pasteInput, setPasteInput] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
+  const [statusTone, setStatusTone] = useState<'ok' | 'warn'>('ok');
+  const [fetchedPreview, setFetchedPreview] = useState<{ title: string; summary: string } | null>(null);
 
   const [name, setName] = useState('');
   const [roastery, setRoastery] = useState('');
@@ -56,7 +58,11 @@ const AddBeanModal: React.FC = () => {
   const [notesText, setNotesText] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
 
-  const applyParsed = (parsed: ReturnType<typeof parseBeanFromTextAndUrl>, msg: string) => {
+  const applyParsed = (
+    parsed: ReturnType<typeof parseBeanFromTextAndUrl>,
+    msg: string,
+    tone: 'ok' | 'warn' = 'ok'
+  ) => {
     if (parsed.name) setName(parsed.name);
     if (parsed.roastery) setRoastery(parsed.roastery);
     if (parsed.origin) setOrigin(parsed.origin);
@@ -65,6 +71,7 @@ const AddBeanModal: React.FC = () => {
     if (parsed.grams) setGrams(String(parsed.grams));
     if (parsed.notes.length > 0) setNotesText(parsed.notes.join(', '));
     if (parsed.sourceUrl) setSourceUrl(parsed.sourceUrl);
+    setStatusTone(tone);
     setStatusMsg(msg);
   };
 
@@ -74,15 +81,37 @@ const AddBeanModal: React.FC = () => {
       return;
     }
     setAnalyzing(true);
-    setStatusMsg('URL 분석 중...');
-    const { parsed, fetched } = await tryFetchBeanMetadata(urlInput.trim());
+    setFetchedPreview(null);
+    setStatusTone('ok');
+    setStatusMsg('대상 웹페이지에 접속해 본문 정보를 불러오는 중...');
+    const res = await tryFetchBeanMetadata(urlInput.trim());
     setAnalyzing(false);
-    applyParsed(
-      parsed,
-      fetched
-        ? '✓ 페이지 메타데이터에서 원두 정보를 자동 추출했습니다.'
-        : '✓ URL 도메인·상품 슬러그를 분석했습니다. (CORS 제한 사이트는 아래 설명 붙여넣기로 보완 가능)'
-    );
+
+    if (res.fetched) {
+      if (res.pageTitle || res.pageSummary) {
+        setFetchedPreview({
+          title: res.pageTitle || '',
+          summary: res.pageSummary || ''
+        });
+      }
+      const sourceLabel =
+        res.method === 'jina'
+          ? '웹페이지 본문 분석'
+          : res.method === 'microlink'
+            ? '웹페이지 메타데이터 분석'
+            : '웹페이지 직접 접속';
+      applyParsed(
+        res.parsed,
+        `✓ 실제 페이지에 접속해 원두 정보를 자동 추출했습니다. (${sourceLabel})`,
+        'ok'
+      );
+    } else {
+      applyParsed(
+        res.parsed,
+        '⚠ 대상 사이트가 외부 접근을 차단해 URL 주소만 분석했습니다. 아래에 상품 설명을 붙여넣어 보완해 주세요.',
+        'warn'
+      );
+    }
   };
 
   const handleAnalyzeText = () => {
@@ -95,7 +124,8 @@ const AddBeanModal: React.FC = () => {
       parsed,
       parsed.fromJson
         ? '✓ JSON 데이터에서 원두 정보를 자동 입력했습니다.'
-        : '✓ 텍스트에서 원두명·원산지·가공·배전·컵노트를 자동 추출했습니다.'
+        : '✓ 텍스트에서 원두명·원산지·가공·배전·컵노트를 자동 추출했습니다.',
+      'ok'
     );
   };
 
@@ -121,7 +151,7 @@ const AddBeanModal: React.FC = () => {
       totalGrams: total,
       remainingGrams: total,
       isFrozen: false,
-      sourceUrl: sourceUrl.trim() || undefined,
+      sourceUrl: (sourceUrl || urlInput).trim() || undefined,
       flavorNotes,
       nextDialInNote: '',
       nextDialIn: null
@@ -132,19 +162,25 @@ const AddBeanModal: React.FC = () => {
   return (
     <ModalShell
       title="새 원두 등록 (URL 자동 분석)"
-      subtitle="쇼핑몰 링크 또는 상품 설명·JSON을 붙여넣으면 원두 정보를 자동으로 채워줍니다."
+      subtitle="원두 판매 페이지 링크를 입력하면 실제 페이지에 접속해 원두명·로스터리·배전도·컵노트를 자동으로 읽어옵니다."
       onClose={closeModal}
     >
       {/* URL Auto-Parser Box */}
       <div className="bn-subcard p-3 space-y-2.5">
         <div className="text-[11px] font-bold" style={{ color: 'var(--bn-accent)' }}>
-          🔗 원두 URL 자동 분석
+          🔗 원두 페이지 자동 접속 · 분석
         </div>
         <div className="flex gap-1.5">
           <input
             type="url"
             value={urlInput}
             onChange={(e) => setUrlInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAnalyzeUrl();
+              }
+            }}
             placeholder="https://fritz.co.kr/product/..."
             className="bn-input flex-1 px-2.5 py-1.5 text-xs"
           />
@@ -154,13 +190,33 @@ const AddBeanModal: React.FC = () => {
             onClick={handleAnalyzeUrl}
             className="bn-btn-accent px-3 py-1.5 text-xs shrink-0"
           >
-            {analyzing ? '분석 중...' : 'URL 분석'}
+            {analyzing ? '접속 중...' : '페이지 분석'}
           </button>
         </div>
 
-        <details className="text-[11px] text-[#8e8e98]">
+        {statusMsg && (
+          <div
+            className="text-[11px] leading-relaxed"
+            style={{ color: statusTone === 'ok' ? 'var(--bn-sage)' : 'var(--bn-warn)' }}
+          >
+            {statusMsg}
+          </div>
+        )}
+
+        {fetchedPreview && (fetchedPreview.title || fetchedPreview.summary) && (
+          <div className="bg-[#141417] border border-white/[0.06] rounded px-2.5 py-2 space-y-0.5 text-[11px]">
+            {fetchedPreview.title && (
+              <div className="text-[#f5f5f3] font-semibold truncate">📄 {fetchedPreview.title}</div>
+            )}
+            {fetchedPreview.summary && (
+              <div className="text-[#8e8e98] line-clamp-2">{fetchedPreview.summary}</div>
+            )}
+          </div>
+        )}
+
+        <details open={statusTone === 'warn'} className="text-[11px] text-[#8e8e98]">
           <summary className="cursor-pointer hover:text-[#f5f5f3]">
-            상품 설명 텍스트 / AI JSON 붙여넣기 자동 추출 (선택)
+            접근 차단 사이트용 · 상품 설명 텍스트 / JSON 붙여넣기 (선택)
           </summary>
           <div className="mt-2 space-y-1.5">
             <textarea
@@ -175,8 +231,6 @@ const AddBeanModal: React.FC = () => {
             </button>
           </div>
         </details>
-
-        {statusMsg && <div className="text-[11px] text-[#5e9e76]">{statusMsg}</div>}
       </div>
 
       {/* Bean Form */}
