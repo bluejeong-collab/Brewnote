@@ -1,0 +1,1158 @@
+import React, { useState } from 'react';
+import { useBrew } from '../context/BrewContext';
+import { DRIPPERS, POUR_METHODS } from '../data/equipment';
+import { ACCENT_PRESETS, CURATED_PALETTE_SWATCHES } from '../data/defaults';
+import { POUR_TECHNIQUES } from '../data/techniques';
+import { parseBeanFromTextAndUrl, tryFetchBeanMetadata } from '../utils/beanParser';
+import { computeCustomAccentTokens, normalizeHex } from '../utils/color';
+import type { BrewMode, DripTierId, EspTierId } from '../types';
+
+const ModalShell: React.FC<{ title: string; subtitle?: string; onClose: () => void; children: React.ReactNode }> = ({
+  title,
+  subtitle,
+  onClose,
+  children
+}) => (
+  <div
+    className="bn-modal-backdrop"
+    onClick={(e) => {
+      if (e.target === e.currentTarget) onClose();
+    }}
+  >
+    <div className="bn-card w-full max-w-lg max-h-[88vh] flex flex-col overflow-hidden bg-[#141417] border border-white/[0.12]">
+      <div className="px-4 py-3.5 border-b border-white/[0.06] flex items-start justify-between gap-2 shrink-0">
+        <div>
+          <h3 className="text-[15px] font-bold text-[#f5f5f3]">{title}</h3>
+          {subtitle && <p className="text-[11px] text-[#8e8e98] mt-0.5">{subtitle}</p>}
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="bn-btn-ghost w-7 h-7 text-xs flex items-center justify-center shrink-0"
+          aria-label="닫기"
+        >
+          ✕
+        </button>
+      </div>
+      <div className="p-4 overflow-y-auto space-y-3.5">{children}</div>
+    </div>
+  </div>
+);
+
+const AddBeanModal: React.FC = () => {
+  const { closeModal, addBean, showToast } = useBrew();
+  const [urlInput, setUrlInput] = useState('');
+  const [pasteInput, setPasteInput] = useState('');
+  const [analyzing, setAnalyzing] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
+
+  const [name, setName] = useState('');
+  const [roastery, setRoastery] = useState('');
+  const [origin, setOrigin] = useState('');
+  const [process, setProcess] = useState('워시드');
+  const [roastLevel, setRoastLevel] = useState('중약배전');
+  const [roastDate, setRoastDate] = useState(new Date().toISOString().slice(0, 10));
+  const [grams, setGrams] = useState('200');
+  const [notesText, setNotesText] = useState('');
+  const [sourceUrl, setSourceUrl] = useState('');
+
+  const applyParsed = (parsed: ReturnType<typeof parseBeanFromTextAndUrl>, msg: string) => {
+    if (parsed.name) setName(parsed.name);
+    if (parsed.roastery) setRoastery(parsed.roastery);
+    if (parsed.origin) setOrigin(parsed.origin);
+    if (parsed.process) setProcess(parsed.process);
+    if (parsed.roastLevel) setRoastLevel(parsed.roastLevel);
+    if (parsed.grams) setGrams(String(parsed.grams));
+    if (parsed.notes.length > 0) setNotesText(parsed.notes.join(', '));
+    if (parsed.sourceUrl) setSourceUrl(parsed.sourceUrl);
+    setStatusMsg(msg);
+  };
+
+  const handleAnalyzeUrl = async () => {
+    if (!urlInput.trim()) {
+      showToast('원두 판매 페이지 URL을 입력해 주세요');
+      return;
+    }
+    setAnalyzing(true);
+    setStatusMsg('URL 분석 중...');
+    const { parsed, fetched } = await tryFetchBeanMetadata(urlInput.trim());
+    setAnalyzing(false);
+    applyParsed(
+      parsed,
+      fetched
+        ? '✓ 페이지 메타데이터에서 원두 정보를 자동 추출했습니다.'
+        : '✓ URL 도메인·상품 슬러그를 분석했습니다. (CORS 제한 사이트는 아래 설명 붙여넣기로 보완 가능)'
+    );
+  };
+
+  const handleAnalyzeText = () => {
+    if (!pasteInput.trim()) {
+      showToast('상품 설명 텍스트나 JSON을 붙여넣어 주세요');
+      return;
+    }
+    const parsed = parseBeanFromTextAndUrl(urlInput.trim(), pasteInput);
+    applyParsed(
+      parsed,
+      parsed.fromJson
+        ? '✓ JSON 데이터에서 원두 정보를 자동 입력했습니다.'
+        : '✓ 텍스트에서 원두명·원산지·가공·배전·컵노트를 자동 추출했습니다.'
+    );
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) {
+      showToast('원두 이름을 입력해 주세요');
+      return;
+    }
+    const total = Math.max(20, Number(grams) || 200);
+    const flavorNotes = notesText
+      .split(/[,·/|#]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    addBean({
+      id: `bean_${Date.now()}`,
+      name: name.trim(),
+      roastery: roastery.trim() || '로스터리',
+      origin: origin.trim() || '싱글 오리진',
+      process,
+      roastLevel,
+      roastDate,
+      totalGrams: total,
+      remainingGrams: total,
+      isFrozen: false,
+      sourceUrl: sourceUrl.trim() || undefined,
+      flavorNotes,
+      nextDialInNote: '',
+      nextDialIn: null
+    });
+    closeModal();
+  };
+
+  return (
+    <ModalShell
+      title="새 원두 등록 (URL 자동 분석)"
+      subtitle="쇼핑몰 링크 또는 상품 설명·JSON을 붙여넣으면 원두 정보를 자동으로 채워줍니다."
+      onClose={closeModal}
+    >
+      {/* URL Auto-Parser Box */}
+      <div className="bn-subcard p-3 space-y-2.5">
+        <div className="text-[11px] font-bold" style={{ color: 'var(--bn-accent)' }}>
+          🔗 원두 URL 자동 분석
+        </div>
+        <div className="flex gap-1.5">
+          <input
+            type="url"
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            placeholder="https://fritz.co.kr/product/..."
+            className="bn-input flex-1 px-2.5 py-1.5 text-xs"
+          />
+          <button
+            type="button"
+            disabled={analyzing}
+            onClick={handleAnalyzeUrl}
+            className="bn-btn-accent px-3 py-1.5 text-xs shrink-0"
+          >
+            {analyzing ? '분석 중...' : 'URL 분석'}
+          </button>
+        </div>
+
+        <details className="text-[11px] text-[#8e8e98]">
+          <summary className="cursor-pointer hover:text-[#f5f5f3]">
+            상품 설명 텍스트 / AI JSON 붙여넣기 자동 추출 (선택)
+          </summary>
+          <div className="mt-2 space-y-1.5">
+            <textarea
+              rows={3}
+              value={pasteInput}
+              onChange={(e) => setPasteInput(e.target.value)}
+              placeholder="쇼핑몰 상품 설명을 그대로 복사·붙여넣기 하거나 JSON을 붙여넣으세요"
+              className="bn-input w-full px-2.5 py-1.5 text-xs resize-none"
+            />
+            <button type="button" onClick={handleAnalyzeText} className="bn-btn-ghost px-3 py-1 text-[11px]">
+              텍스트/JSON 자동 파싱 적용
+            </button>
+          </div>
+        </details>
+
+        {statusMsg && <div className="text-[11px] text-[#5e9e76]">{statusMsg}</div>}
+      </div>
+
+      {/* Bean Form */}
+      <form onSubmit={handleSubmit} className="space-y-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">원두명 *</label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="예: 에티오피아 구지 워시드"
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+              required
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">로스터리</label>
+            <input
+              type="text"
+              value={roastery}
+              onChange={(e) => setRoastery(e.target.value)}
+              placeholder="예: 모모스 커피"
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">원산지</label>
+            <input
+              type="text"
+              value={origin}
+              onChange={(e) => setOrigin(e.target.value)}
+              placeholder="에티오피아"
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">가공방식</label>
+            <select
+              value={process}
+              onChange={(e) => setProcess(e.target.value)}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1"
+            >
+              {['워시드', '내추럴', '허니', '애너로빅', '디카페인'].map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">배전도</label>
+            <select
+              value={roastLevel}
+              onChange={(e) => setRoastLevel(e.target.value)}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1"
+            >
+              {['약배전', '중약배전', '중배전', '중강배전', '강배전'].map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">로스팅 일자</label>
+            <input
+              type="date"
+              value={roastDate}
+              onChange={(e) => setRoastDate(e.target.value)}
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">용량 (g)</label>
+            <input
+              type="number"
+              min={20}
+              max={2000}
+              value={grams}
+              onChange={(e) => setGrams(e.target.value)}
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1 tabular"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="text-[11px] text-[#8e8e98]">컵노트 / 맛 (쉼표로 구분)</label>
+          <input
+            type="text"
+            value={notesText}
+            onChange={(e) => setNotesText(e.target.value)}
+            placeholder="예: 자스민, 복숭아, 베르가못"
+            className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+          />
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-white/[0.06]">
+          <button type="button" onClick={closeModal} className="bn-btn-ghost px-3.5 py-2 text-xs">
+            취소
+          </button>
+          <button type="submit" className="bn-btn-accent px-4 py-2 text-xs">
+            원두 저장
+          </button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+};
+
+const AddGrinderModal: React.FC = () => {
+  const { closeModal, addGrinder, showToast } = useBrew();
+  const [name, setName] = useState('');
+  const [type, setType] = useState<'electric' | 'manual'>('manual');
+  const [burr, setBurr] = useState('48mm 코니컬 스틸');
+  const [unit, setUnit] = useState('클릭');
+  const [dripMin, setDripMin] = useState('50');
+  const [dripMax, setDripMax] = useState('80');
+  const [espMin, setEspMin] = useState('25');
+  const [espMax, setEspMax] = useState('40');
+  const [isCamping, setIsCamping] = useState(true);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) {
+      showToast('그라인더 이름을 입력해 주세요');
+      return;
+    }
+    const dMin = Number(dripMin) || 50;
+    const dMax = Number(dripMax) || 80;
+    const eMin = Number(espMin) || 25;
+    const eMax = Number(espMax) || 40;
+    const step = unit === '눈금' || unit === '다이얼' ? 0.1 : 1;
+
+    addGrinder({
+      id: `g_custom_${Date.now()}`,
+      name: name.trim(),
+      type,
+      burr: burr.trim() || '커스텀 버',
+      unit: unit.trim() || '클릭',
+      scaleLabel: unit.trim() || '클릭',
+      stepSize: step,
+      dialStepFine: step < 1 ? 0.2 : 2,
+      dripRange: [dMin, dMax],
+      dripDefault: +((dMin + dMax) / 2).toFixed(step < 1 ? 1 : 0),
+      espRange: [eMin, eMax],
+      espDefault: +((eMin + eMax) / 2).toFixed(step < 1 ? 1 : 0),
+      rpm: null,
+      isDefaultDrip: false,
+      isDefaultEspresso: false,
+      isCamping,
+      note: '사용자 추가 그라인더'
+    });
+    closeModal();
+  };
+
+  return (
+    <ModalShell title="그라인더 추가" onClose={closeModal}>
+      <form onSubmit={handleSubmit} className="space-y-3">
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">그라인더명 *</label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="예: 코만단테 C40"
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+              required
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">유형</label>
+            <select
+              value={type}
+              onChange={(e) => setType(e.target.value as 'electric' | 'manual')}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1"
+            >
+              <option value="manual">수동 (핸드그라인더)</option>
+              <option value="electric">전동 그라인더</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">버 스펙</label>
+            <input
+              type="text"
+              value={burr}
+              onChange={(e) => setBurr(e.target.value)}
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">단위</label>
+            <input
+              type="text"
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+              placeholder="클릭 / 눈금 / 다이얼"
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">드립 범위 (최소 ~ 최대)</label>
+            <div className="flex items-center gap-1 mt-1">
+              <input
+                type="number"
+                step="0.1"
+                value={dripMin}
+                onChange={(e) => setDripMin(e.target.value)}
+                className="bn-input w-full px-2 py-1.5 text-xs tabular"
+              />
+              <span className="text-[#8e8e98]">~</span>
+              <input
+                type="number"
+                step="0.1"
+                value={dripMax}
+                onChange={(e) => setDripMax(e.target.value)}
+                className="bn-input w-full px-2 py-1.5 text-xs tabular"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">에스프레소 범위 (최소 ~ 최대)</label>
+            <div className="flex items-center gap-1 mt-1">
+              <input
+                type="number"
+                step="0.1"
+                value={espMin}
+                onChange={(e) => setEspMin(e.target.value)}
+                className="bn-input w-full px-2 py-1.5 text-xs tabular"
+              />
+              <span className="text-[#8e8e98]">~</span>
+              <input
+                type="number"
+                step="0.1"
+                value={espMax}
+                onChange={(e) => setEspMax(e.target.value)}
+                className="bn-input w-full px-2 py-1.5 text-xs tabular"
+              />
+            </div>
+          </div>
+        </div>
+
+        <label className="flex items-center gap-2 text-xs text-[#d6d6dc] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={isCamping}
+            onChange={(e) => setIsCamping(e.target.checked)}
+            className="accent-[var(--bn-accent)]"
+          />
+          <span>⛺ 캠핑 장비로 등록 (캠핑 모드 시 목록에 표시)</span>
+        </label>
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-white/[0.06]">
+          <button type="button" onClick={closeModal} className="bn-btn-ghost px-3.5 py-2 text-xs">
+            취소
+          </button>
+          <button type="submit" className="bn-btn-accent px-4 py-2 text-xs">
+            그라인더 저장
+          </button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+};
+
+const AddMachineModal: React.FC = () => {
+  const { closeModal, addMachine, showToast } = useBrew();
+  const [name, setName] = useState('');
+  const [type, setType] = useState<'semi_auto' | 'manual_press'>('semi_auto');
+  const [portafilterMm, setPortafilterMm] = useState('58');
+  const [recommendedDoseG, setRecommendedDoseG] = useState('18');
+  const [pressureBar, setPressureBar] = useState('9');
+  const [defaultTempC, setDefaultTempC] = useState('93');
+  const [isCamping, setIsCamping] = useState(false);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) {
+      showToast('머신 이름을 입력해 주세요');
+      return;
+    }
+    addMachine({
+      id: `m_custom_${Date.now()}`,
+      name: name.trim(),
+      subtitle: type === 'manual_press' ? '수동 포터블 에스프레소' : '반자동 에스프레소 머신',
+      type,
+      portafilterMm: Number(portafilterMm) || 58,
+      basketType: `${portafilterMm}mm 비가압 바스켓`,
+      recommendedDoseG: Number(recommendedDoseG) || 18,
+      pressureBar: Number(pressureBar) || 9,
+      hasPid: type === 'semi_auto',
+      defaultTempC: Number(defaultTempC) || 93,
+      hasPreInfusion: true,
+      defaultPreInfusionSec: 5,
+      mediaModes: ['분쇄 원두'],
+      isDefault: false,
+      isCamping,
+      warmupNote: '추출 전 그룹헤드와 포터필터를 충분히 예열하세요.'
+    });
+    closeModal();
+  };
+
+  return (
+    <ModalShell title="에스프레소 머신 추가" onClose={closeModal}>
+      <form onSubmit={handleSubmit} className="space-y-3">
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">머신명 *</label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="예: 플레어 58 / 렐릿 비앙카"
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+              required
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">방식</label>
+            <select
+              value={type}
+              onChange={(e) => setType(e.target.value as 'semi_auto' | 'manual_press')}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1"
+            >
+              <option value="semi_auto">반자동 머신</option>
+              <option value="manual_press">수동 포터블 / 레버</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-4 gap-2">
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">구경(mm)</label>
+            <input
+              type="number"
+              value={portafilterMm}
+              onChange={(e) => setPortafilterMm(e.target.value)}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1 tabular"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">권장 도징(g)</label>
+            <input
+              type="number"
+              value={recommendedDoseG}
+              onChange={(e) => setRecommendedDoseG(e.target.value)}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1 tabular"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">압력(bar)</label>
+            <input
+              type="number"
+              value={pressureBar}
+              onChange={(e) => setPressureBar(e.target.value)}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1 tabular"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">수온(°C)</label>
+            <input
+              type="number"
+              value={defaultTempC}
+              onChange={(e) => setDefaultTempC(e.target.value)}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1 tabular"
+            />
+          </div>
+        </div>
+
+        <label className="flex items-center gap-2 text-xs text-[#d6d6dc] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={isCamping}
+            onChange={(e) => setIsCamping(e.target.checked)}
+            className="accent-[var(--bn-accent)]"
+          />
+          <span>⛺ 캠핑 장비로 등록</span>
+        </label>
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-white/[0.06]">
+          <button type="button" onClick={closeModal} className="bn-btn-ghost px-3.5 py-2 text-xs">
+            취소
+          </button>
+          <button type="submit" className="bn-btn-accent px-4 py-2 text-xs">
+            머신 저장
+          </button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+};
+
+const AddRecipeModal: React.FC = () => {
+  const { closeModal, addRecipe, showToast } = useBrew();
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState<BrewMode>('drip');
+  const [brewer, setBrewer] = useState('v60');
+  const [dripTier, setDripTier] = useState<Exclude<DripTierId, 'all'>>('official');
+  const [espTier, setEspTier] = useState<Exclude<EspTierId, 'all'>>('classic');
+  const [doseG, setDoseG] = useState('18');
+  const [ratio, setRatio] = useState('15');
+  const [tempC, setTempC] = useState('93');
+  const [desc, setDesc] = useState('');
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) {
+      showToast('레시피 이름을 입력해 주세요');
+      return;
+    }
+    const d = Number(doseG) || 18;
+    const r = Number(ratio) || (category === 'drip' ? 15 : 2);
+    const t = Number(tempC) || 93;
+
+    addRecipe({
+      id: `r_custom_${Date.now()}`,
+      title: title.trim(),
+      category,
+      ...(category === 'drip'
+        ? {
+            dripTier,
+            brewer,
+            pourMethod: 'kettle',
+            grindZone: 'drip_med',
+            steps: [
+              { label: '뜸 들이기 (Bloom)', durationSec: 40, waterRatio: 0.2, tip: '원두 전체를 고르게 적십니다.' },
+              { label: '1차 푸어', durationSec: 55, waterRatio: 0.45, tip: '나선형으로 일정하게 주수합니다.' },
+              { label: '2차 마무리 푸어', durationSec: 75, waterRatio: 0.35, tip: '중앙 위주로 부드럽게 마무리합니다.' }
+            ]
+          }
+        : {
+            espTier,
+            brewer: 'espresso',
+            grindZone: 'esp_std',
+            targetMinSec: 25,
+            targetMaxSec: 32,
+            pressureNote: '9 bar 표준',
+            bypassWaterMl: 0,
+            waterOrder: 'none',
+            phases: [
+              { label: '프리인퓨전', startSec: 0, endSec: 6, pressure: '3~4 bar' },
+              { label: '본 추출', startSec: 6, endSec: 30, pressure: '9 bar' }
+            ]
+          }),
+      doseG: d,
+      ratio: r,
+      tempC: t,
+      grindNote: category === 'drip' ? '중간 분쇄' : '에스프레소 표준 세분쇄',
+      desc: desc.trim() || '나만의 커스텀 추출 레시피',
+      isCustom: true
+    });
+    closeModal();
+  };
+
+  return (
+    <ModalShell title="새 레시피 추가" onClose={closeModal}>
+      <form onSubmit={handleSubmit} className="space-y-3">
+        <div>
+          <label className="text-[11px] text-[#8e8e98]">레시피 이름 *</label>
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="예: 나만의 V60 3단 단맛 레시피"
+            className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+            required
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">모드</label>
+            <select
+              value={category}
+              onChange={(e) => {
+                const next = e.target.value as BrewMode;
+                setCategory(next);
+                setRatio(next === 'drip' ? '15' : '2');
+              }}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1"
+            >
+              <option value="drip">핸드드립</option>
+              <option value="espresso">에스프레소</option>
+            </select>
+          </div>
+          {category === 'drip' ? (
+            <div>
+              <label className="text-[11px] text-[#8e8e98]">드리퍼</label>
+              <select
+                value={brewer}
+                onChange={(e) => setBrewer(e.target.value)}
+                className="bn-input w-full px-2 py-1.5 text-xs mt-1"
+              >
+                {DRIPPERS.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div>
+              <label className="text-[11px] text-[#8e8e98]">분류</label>
+              <select
+                value={espTier}
+                onChange={(e) => setEspTier(e.target.value as Exclude<EspTierId, 'all'>)}
+                className="bn-input w-full px-2 py-1.5 text-xs mt-1"
+              >
+                <option value="classic">기본 샷</option>
+                <option value="specialty">스페셜티 프로토콜</option>
+                <option value="drink">베이스 음료</option>
+              </select>
+            </div>
+          )}
+        </div>
+
+        {category === 'drip' && (
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">드립 티어</label>
+            <select
+              value={dripTier}
+              onChange={(e) => setDripTier(e.target.value as Exclude<DripTierId, 'all'>)}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1"
+            >
+              <option value="official">공식</option>
+              <option value="beginner">초보자용 안정</option>
+              <option value="championship">챔피언십</option>
+            </select>
+          </div>
+        )}
+
+        <div className="grid grid-cols-3 gap-2">
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">도징(g)</label>
+            <input
+              type="number"
+              step="0.5"
+              value={doseG}
+              onChange={(e) => setDoseG(e.target.value)}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1 tabular"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">비율 (1:X)</label>
+            <input
+              type="number"
+              step="0.1"
+              value={ratio}
+              onChange={(e) => setRatio(e.target.value)}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1 tabular"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">수온(°C)</label>
+            <input
+              type="number"
+              value={tempC}
+              onChange={(e) => setTempC(e.target.value)}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1 tabular"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="text-[11px] text-[#8e8e98]">설명</label>
+          <textarea
+            rows={2}
+            value={desc}
+            onChange={(e) => setDesc(e.target.value)}
+            placeholder="추출 포인트나 향미 특징을 적어주세요"
+            className="bn-input w-full px-2.5 py-1.5 text-xs mt-1 resize-none"
+          />
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-white/[0.06]">
+          <button type="button" onClick={closeModal} className="bn-btn-ghost px-3.5 py-2 text-xs">
+            취소
+          </button>
+          <button type="submit" className="bn-btn-accent px-4 py-2 text-xs">
+            레시피 저장
+          </button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+};
+
+const EspressoManageModal: React.FC = () => {
+  const {
+    state,
+    closeModal,
+    moveEspressoRecipe,
+    toggleEspressoRecipeVisible,
+    showAllEspressoRecipes,
+    resetEspressoOrderAndVisibility
+  } = useBrew();
+
+  const espList = state.recipes.filter((r) => r.category === 'espresso');
+
+  return (
+    <ModalShell
+      title="에스프레소 레시피 순서 · 표시 설정"
+      subtitle="브루잉 화면에 노출할 항목과 순서를 자유롭게 편집할 수 있습니다."
+      onClose={closeModal}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] text-[#8e8e98]">
+          표시 중 {espList.filter((r) => !r.hidden).length} / {espList.length}개
+        </span>
+        <div className="flex items-center gap-1.5">
+          <button type="button" onClick={showAllEspressoRecipes} className="bn-btn-ghost px-2.5 py-1 text-[11px]">
+            모두 표시
+          </button>
+          <button
+            type="button"
+            onClick={resetEspressoOrderAndVisibility}
+            className="bn-btn-ghost px-2.5 py-1 text-[11px]"
+          >
+            기본 순서 복원
+          </button>
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        {espList.map((rec, idx) => (
+          <div
+            key={rec.id}
+            className="bn-subcard px-3 py-2 flex items-center justify-between gap-2"
+            style={{ opacity: rec.hidden ? 0.55 : 1 }}
+          >
+            <label className="flex items-center gap-2 min-w-0 cursor-pointer flex-1">
+              <input
+                type="checkbox"
+                checked={!rec.hidden}
+                onChange={() => toggleEspressoRecipeVisible(rec.id)}
+                className="accent-[var(--bn-accent)]"
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#f5f5f3] truncate">{rec.title}</div>
+                <div className="text-[10px] text-[#8e8e98] tabular">
+                  1:{rec.ratio} · {rec.tempC}°C
+                </div>
+              </div>
+            </label>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                disabled={idx === 0}
+                onClick={() => moveEspressoRecipe(rec.id, -1)}
+                className="bn-btn-ghost w-7 h-7 text-[11px] disabled:opacity-30"
+                title="위로 이동"
+              >
+                ▲
+              </button>
+              <button
+                type="button"
+                disabled={idx === espList.length - 1}
+                onClick={() => moveEspressoRecipe(rec.id, 1)}
+                className="bn-btn-ghost w-7 h-7 text-[11px] disabled:opacity-30"
+                title="아래로 이동"
+              >
+                ▼
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex justify-end pt-2 border-t border-white/[0.06]">
+        <button type="button" onClick={closeModal} className="bn-btn-accent px-4 py-2 text-xs">
+          완료
+        </button>
+      </div>
+    </ModalShell>
+  );
+};
+
+const CampingGearModal: React.FC = () => {
+  const {
+    state,
+    closeModal,
+    toggleDripperCamping,
+    togglePourMethodCamping,
+    toggleGrinderCamping,
+    toggleMachineCamping
+  } = useBrew();
+
+  return (
+    <ModalShell
+      title="⛺ 캠핑 장비 일괄 설정"
+      subtitle="체크된 장비만 캠핑 모드 ON 시 브루잉 화면에 리스트업됩니다."
+      onClose={closeModal}
+    >
+      <div className="space-y-3">
+        <div>
+          <div className="text-[11px] font-bold text-[#8e8e98] mb-1.5">드리퍼</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {DRIPPERS.map((d) => {
+              const checked = state.campingDrippers.includes(d.id);
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={() => toggleDripperCamping(d.id)}
+                  className={`bn-pill px-2.5 py-2 text-xs text-left ${checked ? 'active' : ''}`}
+                >
+                  {checked ? '✓ ' : ''}
+                  {d.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <div className="text-[11px] font-bold text-[#8e8e98] mb-1.5">푸어 방식 (주수 도구)</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {POUR_METHODS.map((p) => {
+              const checked = state.campingPourMethods.includes(p.id);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => togglePourMethodCamping(p.id)}
+                  className={`bn-pill px-2.5 py-2 text-xs text-left ${checked ? 'active' : ''}`}
+                >
+                  {checked ? '✓ ' : ''}
+                  {p.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <div className="text-[11px] font-bold text-[#8e8e98] mb-1.5">그라인더</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {state.grinders.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => toggleGrinderCamping(g.id)}
+                className={`bn-pill px-2.5 py-2 text-xs text-left ${g.isCamping ? 'active' : ''}`}
+              >
+                {g.isCamping ? '✓ ' : ''}
+                {g.name}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <div className="text-[11px] font-bold text-[#8e8e98] mb-1.5">에스프레소 머신</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {state.machines.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => toggleMachineCamping(m.id)}
+                className={`bn-pill px-2.5 py-2 text-xs text-left ${m.isCamping ? 'active' : ''}`}
+              >
+                {m.isCamping ? '✓ ' : ''}
+                {m.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex justify-end pt-2 border-t border-white/[0.06]">
+        <button type="button" onClick={closeModal} className="bn-btn-accent px-4 py-2 text-xs">
+          완료
+        </button>
+      </div>
+    </ModalShell>
+  );
+};
+
+const ColorPaletteModal: React.FC = () => {
+  const { state, closeModal, setAccent, setCustomAccentHex } = useBrew();
+  const [hexDraft, setHexDraft] = useState(state.customAccentHex);
+
+  const previewTokens = computeCustomAccentTokens(hexDraft);
+
+  const handleHexChange = (val: string) => {
+    setHexDraft(val);
+    const valid = normalizeHex(val);
+    if (valid) setCustomAccentHex(valid);
+  };
+
+  return (
+    <ModalShell
+      title="강조색상 커스텀 팔레트"
+      subtitle="원하는 포인트 컬러를 선택하면 텍스트 명도 대비가 자동 계산되어 즉시 반영됩니다."
+      onClose={closeModal}
+    >
+      {/* Live Picker + HEX */}
+      <div className="bn-subcard p-3.5 space-y-3">
+        <div className="flex items-center gap-3">
+          <input
+            type="color"
+            value={previewTokens.hex}
+            onChange={(e) => handleHexChange(e.target.value)}
+            className="w-12 h-10 rounded cursor-pointer bg-transparent border-0"
+          />
+          <div className="flex-1 space-y-1">
+            <div className="text-[11px] text-[#8e8e98]">HEX 코드 직접 입력</div>
+            <input
+              type="text"
+              value={hexDraft}
+              onChange={(e) => handleHexChange(e.target.value)}
+              placeholder="#2563EB"
+              className="bn-input w-full px-2.5 py-1.5 text-xs font-mono uppercase"
+            />
+          </div>
+          <div
+            className="px-3 py-2 rounded text-xs font-bold shrink-0"
+            style={{ background: previewTokens.hex, color: previewTokens.fg }}
+          >
+            미리보기
+          </div>
+        </div>
+      </div>
+
+      {/* Default 6 Presets */}
+      <div className="space-y-1.5">
+        <div className="text-[11px] font-bold text-[#8e8e98]">기본 프리셋 (6색)</div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {ACCENT_PRESETS.map((p) => {
+            const active = state.accent === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => {
+                  setAccent(p.id);
+                  setHexDraft(p.hex);
+                }}
+                className="bn-subcard px-2.5 py-2 flex items-center gap-2 text-left cursor-pointer"
+                style={{
+                  borderColor: active ? '#f5f5f3' : 'rgba(255,255,255,0.06)'
+                }}
+              >
+                <span className="w-4 h-4 rounded-[2px] shrink-0" style={{ background: p.hex }} />
+                <span className="text-[11px] text-[#f5f5f3] truncate">{p.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 12 Extended Curated Swatches */}
+      <div className="space-y-1.5">
+        <div className="text-[11px] font-bold text-[#8e8e98]">확장 컬러 팔레트 (12색)</div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {CURATED_PALETTE_SWATCHES.map((sw) => {
+            const active = state.accent === 'custom' && state.customAccentHex.toUpperCase() === sw.hex.toUpperCase();
+            return (
+              <button
+                key={sw.hex}
+                type="button"
+                onClick={() => handleHexChange(sw.hex)}
+                className="bn-subcard px-2.5 py-2 flex items-center gap-2 text-left cursor-pointer"
+                style={{
+                  borderColor: active ? '#f5f5f3' : 'rgba(255,255,255,0.06)'
+                }}
+              >
+                <span className="w-4 h-4 rounded-[2px] shrink-0" style={{ background: sw.hex }} />
+                <span className="text-[11px] text-[#d6d6dc] truncate">{sw.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex justify-end pt-2 border-t border-white/[0.06]">
+        <button type="button" onClick={closeModal} className="bn-btn-accent px-4 py-2 text-xs">
+          적용 완료
+        </button>
+      </div>
+    </ModalShell>
+  );
+};
+
+const PourGuideModal: React.FC<{ recipeId: string }> = ({ recipeId }) => {
+  const { state, closeModal } = useBrew();
+  const recipe = state.recipes.find((r) => r.id === recipeId);
+  if (!recipe) return null;
+
+  const techIds =
+    recipe.techniques && recipe.techniques.length > 0
+      ? recipe.techniques
+      : recipe.category === 'drip'
+        ? ['bloom_swirl', 'spiral']
+        : ['esp_classic'];
+
+  return (
+    <ModalShell title={`${recipe.title} · 추출 도해 가이드`} subtitle={recipe.desc} onClose={closeModal}>
+      <div className="space-y-3">
+        {techIds.map((tid) => {
+          const guide = POUR_TECHNIQUES[tid];
+          if (!guide) return null;
+          return (
+            <div key={tid} className="bn-subcard p-3.5 space-y-2.5">
+              <div className="text-xs font-bold text-[#f5f5f3]">{guide.title}</div>
+              <div
+                className="bg-[#141417] p-2 rounded border border-white/[0.05]"
+                dangerouslySetInnerHTML={{ __html: guide.svg }}
+              />
+              <p className="text-xs text-[#b8b8c2] leading-relaxed">{guide.summary}</p>
+              <ul className="space-y-1 text-[11px] text-[#9a9aa6] list-disc pl-4">
+                {guide.steps.map((st, idx) => (
+                  <li key={idx}>{st}</li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+        {recipe.guideUrl ? (
+          <a
+            href={recipe.guideUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="bn-btn-ghost px-3 py-2 text-xs no-underline"
+          >
+            ↗ {recipe.guideLabel || '외부 가이드 열기'}
+          </a>
+        ) : (
+          <span />
+        )}
+        <button type="button" onClick={closeModal} className="bn-btn-accent px-4 py-2 text-xs">
+          닫기
+        </button>
+      </div>
+    </ModalShell>
+  );
+};
+
+export const Modals: React.FC = () => {
+  const { modal } = useBrew();
+  if (!modal) return null;
+
+  switch (modal.type) {
+    case 'addBean':
+      return <AddBeanModal />;
+    case 'addGrinder':
+      return <AddGrinderModal />;
+    case 'addMachine':
+      return <AddMachineModal />;
+    case 'addRecipe':
+      return <AddRecipeModal />;
+    case 'espressoManage':
+      return <EspressoManageModal />;
+    case 'campingGear':
+      return <CampingGearModal />;
+    case 'colorPalette':
+      return <ColorPaletteModal />;
+    case 'pourGuide':
+      return <PourGuideModal recipeId={modal.recipeId} />;
+    default:
+      return null;
+  }
+};

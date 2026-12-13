@@ -1,0 +1,415 @@
+@import "tailwindcss";
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: #070709;
+  color: #f5f5f3;
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Theme variables scoped to .bn-shell (Proposal C: ULTRA FLAT 4px + Proposal B precision meters) */
+.bn-shell {
+  --bn-bg: #0a0a0c;
+  --bn-surface: #141417;
+  --bn-elevated: #1b1b20;
+  --bn-hover: #24242b;
+  --bn-border: rgba(255, 255, 255, 0.045);
+  --bn-border-strong: rgba(255, 255, 255, 0.12);
+  --bn-ink: #f5f5f3;
+  --bn-muted: #8e8e98;
+  --bn-dim: #5e5e68;
+  --bn-accent: #e03e36;
+  --bn-accent-soft: rgba(224, 62, 54, 0.16);
+  --bn-accent-border: rgba(224, 62, 54, 0.52);
+  --bn-accent-fg: #ffffff;
+  --bn-sage: #5e9e76;
+  --bn-sage-soft: rgba(94, 158, 118, 0.15);
+  --bn-warn: #d97b48;
+  --bn-warn-soft: rgba(217, 123, 72, 0.15);
+  background: var(--bn-bg);
+  color: var(--bn-ink);
+  min-height: 100vh;
+}
+
+.bn-shell[data-accent="cobalt"] {
+  --bn-accent: #2563eb;
+  --bn-accent-soft: rgba(37, 99, 235, 0.18);
+  --bn-accent-border: rgba(37, 99, 235, 0.62);
+  --bn-accent-fg: #ffffff;
+}
+.bn-shell[data-accent="steel_cyan"] {
+  --bn-accent: #0ea5e9;
+  --bn-accent-soft: rgba(14, 165, 233, 0.16);
+  --bn-accent-border: rgba(14, 165, 233, 0.58);
+  --bn-accent-fg: #041016;
+}
+.bn-shell[data-accent="white"] {
+  --bn-accent: #f5f5f3;
+  --bn-accent-soft: rgba(245, 245, 243, 0.13);
+  --bn-accent-border: rgba(245, 245, 243, 0.5);
+  --bn-accent-fg: #0a0a0c;
+}
+.bn-shell[data-accent="bronze"] {
+  --bn-accent: #d48c4e;
+  --bn-accent-soft: rgba(212, 140, 78, 0.16);
+  --bn-accent-border: rgba(212, 140, 78, 0.52);
+  --bn-accent-fg: #0a0a0c;
+}
+.bn-shell[data-accent="sage"] {
+  --bn-accent: #5e9e76;
+  --bn-accent-soft: rgba(94, 158, 118, 0.16);
+  --bn-accent-border: rgba(94, 158, 118, 0.52);
+  --bn-accent-fg: #07110b;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Proposal C (ULTRA FLAT): crisp 4px corners across cards, buttons, inputs */
+.bn-shell .rounded-xl,
+.bn-shell .rounded-lg,
+.bn-shell .rounded-md {
+  border-radius: 4px !important;
+}
+.bn-shell button.rounded-full {
+  border-radius: 4px !important;
+}
+
+.bn-card {
+  background: var(--bn-surface);
+  border: 1px solid var(--bn-border);
+  border-radius: 4px;
+}
+.bn-subcard {
+  background: #0f0f12;
+  border: 1px solid rgba(255, 255, 255, 0.035);
+  border-radius: 4px;
+}
+.bn-btn-accent {
+  background: var(--bn-accent);
+  color: var(--bn-accent-fg);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font-weight: 600;
+  transition: opacity 0.15s ease, transform 0.1s ease;
+  cursor: pointer;
+}
+.bn-btn-accent:hover {
+  opacity: 0.92;
+}
+.bn-btn-accent:active {
+  transform: scale(0.99);
+}
+
+.bn-btn-ghost {
+  background: var(--bn-elevated);
+  color: var(--bn-ink);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  transition: background 0.15s ease, color 0.15s ease;
+  cursor: pointer;
+}
+.bn-btn-ghost:hover {
+  background: var(--bn-hover);
+}
+
+.bn-pill {
+  background: var(--bn-elevated);
+  color: #94949e;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  transition: background 0.14s ease, color 0.14s ease;
+  cursor: pointer;
+}
+.bn-pill:hover {
+  color: var(--bn-ink);
+  background: var(--bn-hover);
+}
+.bn-pill.active {
+  background: var(--bn-accent);
+  color: var(--bn-accent-fg);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.bn-input {
+  background: #0d0d10;
+  color: var(--bn-ink);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 4px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+.bn-input:focus {
+  border-color: var(--bn-accent);
+}
+
+.bn-color-wheel {
+  background: conic-gradient(#e03e36, #d48c4e, #eab308, #5e9e76, #0ea5e9, #2563eb, #8b5cf6, #e03e36);
+}
+
+/* Proposal B precision ruler scale ticks for grinder gauge */
+.bn-scale-ticks {
+  background-image: repeating-linear-gradient(
+    to right,
+    rgba(255, 255, 255, 0.22) 0px,
+    rgba(255, 255, 255, 0.22) 1px,
+    transparent 1px,
+    transparent 8px
+  );
+}
+
+input[type="range"].bn-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+  outline: none;
+}
+input[type="range"].bn-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--bn-accent);
+  border: 2px solid #0a0a0c;
+  cursor: pointer;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Galaxy Z Fold 8 Responsive Layout */
+.bn-viewport {
+  margin: 0 auto;
+  width: 100%;
+  max-width: 1240px;
+  min-height: 100vh;
+  background: var(--bn-bg);
+  position: relative;
+  transition: max-width 0.25s ease;
+}
+
+.bn-shell.sim-folded {
+  background: #050506;
+  padding: 14px 0;
+}
+.bn-shell.sim-folded .bn-viewport {
+  max-width: 396px;
+  height: calc(100vh - 68px);
+  min-height: 600px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 22px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65);
+}
+.bn-shell.sim-unfolded {
+  background: #050506;
+  padding: 14px 0;
+}
+.bn-shell.sim-unfolded .bn-viewport {
+  max-width: 820px;
+  min-height: calc(100vh - 68px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 18px;
+  overflow-x: hidden;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65);
+}
+
+.bn-top-nav {
+  display: none;
+}
+.bn-bottom-nav {
+  display: flex;
+}
+.bn-folded-timer-bar {
+  display: flex;
+}
+.bn-split-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+.bn-right-col {
+  display: none;
+}
+.bn-shell.mobile-timer-open .bn-left-col {
+  display: none;
+}
+.bn-shell.mobile-timer-open .bn-right-col {
+  display: block;
+}
+.bn-shell.mobile-timer-open .bn-folded-timer-bar {
+  display: none;
+}
+.bn-mobile-back-btn {
+  display: inline-flex;
+}
+
+@media (min-width: 680px) {
+  .bn-shell:not(.sim-folded) .bn-top-nav {
+    display: flex;
+  }
+  .bn-shell:not(.sim-folded) .bn-bottom-nav {
+    display: none;
+  }
+  .bn-shell:not(.sim-folded) .bn-folded-timer-bar {
+    display: none !important;
+  }
+  .bn-shell:not(.sim-folded) .bn-split-grid {
+    grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+    gap: 24px;
+    align-items: start;
+  }
+  .bn-shell:not(.sim-folded) .bn-left-col {
+    display: block !important;
+  }
+  .bn-shell:not(.sim-folded) .bn-right-col {
+    display: block !important;
+    position: sticky;
+    top: 68px;
+  }
+  .bn-shell:not(.sim-folded) .bn-mobile-back-btn {
+    display: none !important;
+  }
+  .bn-shell:not(.sim-folded) .bn-main-pad {
+    padding-bottom: 32px;
+  }
+}
+
+.bn-shell.sim-folded .bn-top-nav {
+  display: none !important;
+}
+.bn-shell.sim-folded .bn-bottom-nav {
+  display: flex !important;
+  position: sticky;
+  bottom: 0;
+}
+.bn-shell.sim-folded .bn-folded-timer-bar {
+  display: flex;
+  position: sticky;
+  bottom: 58px;
+}
+.bn-shell.sim-folded.mobile-timer-open .bn-folded-timer-bar {
+  display: none !important;
+}
+.bn-shell.sim-folded .bn-split-grid {
+  grid-template-columns: 1fr !important;
+  gap: 12px !important;
+}
+.bn-shell.sim-folded .bn-right-col {
+  display: none;
+  position: static;
+}
+.bn-shell.sim-folded.mobile-timer-open .bn-left-col {
+  display: none !important;
+}
+.bn-shell.sim-folded.mobile-timer-open .bn-right-col {
+  display: block !important;
+}
+.bn-shell.sim-folded .bn-mobile-back-btn {
+  display: inline-flex !important;
+}
+.bn-shell.sim-folded .bn-main-pad {
+  padding-bottom: 16px;
+}
+.bn-shell.sim-folded .bn-grid-2,
+.bn-shell.sim-folded .sm\:grid-cols-2,
+.bn-shell.sim-folded .md\:grid-cols-2 {
+  grid-template-columns: 1fr !important;
+}
+.bn-shell.sim-folded main,
+.bn-shell.sim-folded .bn-left-col,
+.bn-shell.sim-folded .bn-right-col,
+.bn-shell.sim-folded section {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.bn-hinge-guide {
+  display: none;
+}
+.bn-shell.sim-unfolded .bn-hinge-guide {
+  display: block;
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    rgba(255, 255, 255, 0.06) 20%,
+    rgba(255, 255, 255, 0.06) 80%,
+    transparent
+  );
+  pointer-events: none;
+  z-index: 5;
+}
+
+.bn-fold-preview-bar {
+  display: none;
+}
+@media (min-width: 1060px) {
+  .bn-fold-preview-bar {
+    display: flex;
+  }
+}
+
+.bn-main-pad {
+  padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px));
+}
+
+.bn-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 80px;
+  transform: translateX(-50%) translateY(16px);
+  background: #1b1b20;
+  color: #f5f5f3;
+  border: 1px solid var(--bn-accent-border);
+  padding: 10px 16px;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  opacity: 0;
+  pointer-events: none;
+  transition: all 0.22s ease;
+  z-index: 60;
+  white-space: nowrap;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+.bn-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.bn-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 50;
+}
