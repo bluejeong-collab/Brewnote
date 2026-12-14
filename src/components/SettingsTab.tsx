@@ -75,12 +75,20 @@ export const SettingsTab: React.FC = () => {
       saveGeminiApiKey(clean);
       saveGeminiModel(selectedModel);
       setSavedKeyExists(true);
+      const bypassNote =
+        res.skippedBusy && res.skippedBusy.length > 0
+          ? ` (혼잡 모델 ${res.skippedBusy[0]} 자동 우회)`
+          : '';
       setKeyTestMsg({
         ok: true,
-        text: `✓ 연결 성공 (${res.model}) · 지금 바로 원두 사진 분석을 사용하실 수 있습니다.`
+        text: `✓ 연결 성공 (${res.model})${bypassNote} · 지금 바로 원두 사진 분석을 사용하실 수 있습니다.`
       });
     } else {
-      setKeyTestMsg({ ok: false, text: `✕ 연결 실패: ${res.error || '키를 다시 확인해 주세요.'}` });
+      if (res.availableModels && res.availableModels.length > 0) {
+        saveGeminiApiKey(clean);
+        setSavedKeyExists(true);
+      }
+      setKeyTestMsg({ ok: false, text: `✕ ${res.error || '연결 실패: 키를 다시 확인해 주세요.'}` });
     }
   };
 

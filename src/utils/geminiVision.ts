@@ -178,10 +178,19 @@ function normalizeRoastLevel(raw: string | undefined): string {
   return '';
 }
 
+function isFallbackableGeminiError(status: number, msg: string): boolean {
+  if (status === 404 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504) {
+    return true;
+  }
+  return /no longer available|not found|deprecated|not supported|high demand|overloaded|unavailable|try again|resource exhausted|rate limit|quota/i.test(
+    msg
+  );
+}
+
 export async function testGeminiApiKey(
   apiKey: string,
   preferredModel = 'auto'
-): Promise<{ ok: boolean; model?: string; availableModels?: string[]; error?: string }> {
+): Promise<{ ok: boolean; model?: string; skippedBusy?: string[]; availableModels?: string[]; error?: string }> {
   const cleanKey = apiKey.trim();
   if (!cleanKey) return { ok: false, error: 'API 키를 입력해 주세요.' };
 
@@ -198,7 +207,10 @@ export async function testGeminiApiKey(
       ? Array.from(new Set([preferredModel, ...models]))
       : models;
 
-  for (const model of testOrder.slice(0, 5)) {
+  const skippedBusy: string[] = [];
+  let lastMsg = '사용 가능한 Gemini 모델을 확인하지 못했습니다.';
+
+  for (const model of testOrder.slice(0, 8)) {
     try {
       const resp = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
@@ -213,19 +225,31 @@ export async function testGeminiApiKey(
         }
       );
       if (resp.ok) {
-        return { ok: true, model, availableModels: models };
+        return { ok: true, model, skippedBusy, availableModels: models };
       }
       const errJson = await resp.json().catch(() => null);
       const msg = String(errJson?.error?.message || `HTTP ${resp.status}`);
-      if (resp.status === 404 || /no longer available|not found|deprecated/i.test(msg)) {
+      lastMsg = msg;
+      if (isFallbackableGeminiError(resp.status, msg)) {
+        if (resp.status === 503 || /high demand|overloaded|unavailable/i.test(msg)) {
+          skippedBusy.push(model);
+        }
         continue;
       }
       return { ok: false, availableModels: models, error: msg };
     } catch (e) {
-      return { ok: false, availableModels: models, error: e instanceof Error ? e.message : '네트워크 오류' };
+      lastMsg = e instanceof Error ? e.message : '네트워크 오류';
+      continue;
     }
   }
-  return { ok: false, availableModels: models, error: '사용 가능한 Gemini 모델을 확인하지 못했습니다.' };
+  return {
+    ok: false,
+    skippedBusy,
+    availableModels: models,
+    error: skippedBusy.length
+      ? `API 키는 유효하지만 현재 Google 서버가 일시적으로 혼잡합니다(${skippedBusy.join(', ')}). 아래 모델 목록에서 flash-lite 등 다른 모델을 고르거나 잠시 후 다시 시도해 주세요.`
+      : lastMsg
+  };
 }
 
 export interface GeminiBeanVisionResult {
@@ -318,78 +342,86 @@ export async function analyzeBeanImagesWithGemini(
 
   let lastError = 'Gemini API 호출에 실패했습니다.';
 
-  for (const model of models.slice(0, 6)) {
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestBody),
-        signal: AbortSignal.timeout(30000)
-      }
-    );
+  for (const model of models.slice(0, 8)) {
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestBody),
+          signal: AbortSignal.timeout(30000)
+        }
+      );
 
-    if (!resp.ok) {
-      const errJson = await resp.json().catch(() => null);
-      const msg = String(errJson?.error?.message || `HTTP ${resp.status}`);
-      lastError = msg;
-      // Automatically skip retired/unavailable models and try the next candidate
-      if (resp.status === 404 || /no longer available|not found|deprecated|not supported/i.test(msg)) {
+      if (!resp.ok) {
+        const errJson = await resp.json().catch(() => null);
+        const msg = String(errJson?.error?.message || `HTTP ${resp.status}`);
+        lastError = msg;
+        if (isFallbackableGeminiError(resp.status, msg)) {
+          continue;
+        }
+        throw new Error(`Gemini API 오류: ${msg}`);
+      }
+
+      const json = await resp.json();
+      const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      if (!rawText) {
+        lastError = 'AI가 이미지에서 원두 정보를 추출하지 못했습니다.';
         continue;
       }
-      throw new Error(`Gemini API 오류: ${msg}`);
-    }
 
-    const json = await resp.json();
-    const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    if (!rawText) {
-      throw new Error('AI가 이미지에서 원두 정보를 추출하지 못했습니다.');
-    }
-
-    let extracted: {
-      name?: string;
-      roastery?: string;
-      origin?: string;
-      process?: string;
-      roastLevel?: string;
-      grams?: number;
-      flavorNotes?: string[];
-      summary?: string;
-    };
-    try {
-      extracted = JSON.parse(rawText);
-    } catch {
-      const m = rawText.match(/\{[\s\S]*\}/);
-      if (!m) throw new Error('AI 응답 형식을 해석하지 못했습니다.');
-      extracted = JSON.parse(m[0]);
-    }
-
-    const gramsVal =
-      typeof extracted.grams === 'number' && extracted.grams >= 20 && extracted.grams <= 5000
-        ? Math.round(extracted.grams)
-        : '';
-
-    const notes = Array.isArray(extracted.flavorNotes)
-      ? extracted.flavorNotes
-          .map((s) => String(s || '').replace(/^#/, '').trim())
-          .filter((s) => s.length >= 1 && s.length <= 20)
-          .slice(0, 6)
-      : [];
-
-    return {
-      model,
-      aiSummary: String(extracted.summary || '').trim(),
-      parsed: {
-        name: String(extracted.name || '').trim(),
-        roastery: String(extracted.roastery || '').trim(),
-        origin: String(extracted.origin || '').trim(),
-        process: normalizeProcess(extracted.process),
-        roastLevel: normalizeRoastLevel(extracted.roastLevel),
-        grams: gramsVal,
-        notes,
-        sourceUrl: urlHint.trim()
+      let extracted: {
+        name?: string;
+        roastery?: string;
+        origin?: string;
+        process?: string;
+        roastLevel?: string;
+        grams?: number;
+        flavorNotes?: string[];
+        summary?: string;
+      };
+      try {
+        extracted = JSON.parse(rawText);
+      } catch {
+        const m = rawText.match(/\{[\s\S]*\}/);
+        if (!m) throw new Error('AI 응답 형식을 해석하지 못했습니다.');
+        extracted = JSON.parse(m[0]);
       }
-    };
+
+      const gramsVal =
+        typeof extracted.grams === 'number' && extracted.grams >= 20 && extracted.grams <= 5000
+          ? Math.round(extracted.grams)
+          : '';
+
+      const notes = Array.isArray(extracted.flavorNotes)
+        ? extracted.flavorNotes
+            .map((s) => String(s || '').replace(/^#/, '').trim())
+            .filter((s) => s.length >= 1 && s.length <= 20)
+            .slice(0, 6)
+        : [];
+
+      return {
+        model,
+        aiSummary: String(extracted.summary || '').trim(),
+        parsed: {
+          name: String(extracted.name || '').trim(),
+          roastery: String(extracted.roastery || '').trim(),
+          origin: String(extracted.origin || '').trim(),
+          process: normalizeProcess(extracted.process),
+          roastLevel: normalizeRoastLevel(extracted.roastLevel),
+          grams: gramsVal,
+          notes,
+          sourceUrl: urlHint.trim()
+        }
+      };
+    } catch (e) {
+      if (e instanceof Error && e.message.startsWith('Gemini API 오류:')) {
+        throw e;
+      }
+      lastError = e instanceof Error ? e.message : '네트워크 오류';
+      continue;
+    }
   }
 
   throw new Error(`Gemini API 오류: ${lastError}`);
