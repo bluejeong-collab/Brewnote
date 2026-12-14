@@ -674,22 +674,22 @@ export const BrewTab: React.FC = () => {
   const step3Card = (
     <section className="bn-card p-4 sm:p-5 space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 min-w-0">
           <span
-            className="text-xs font-bold px-2 py-0.5 rounded-[2px] tabular"
+            className="text-xs font-bold px-2 py-0.5 rounded-[2px] tabular shrink-0"
             style={{ background: 'var(--bn-accent)', color: 'var(--bn-accent-fg)' }}
           >
             03
           </span>
-          <h2 className="text-lg font-bold text-[#f5f5f3]">레시피 · 비율 계산</h2>
+          <h2 className="text-lg font-bold text-[#f5f5f3] whitespace-nowrap truncate">레시피 · 비율</h2>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           {!isDrip && (
             <button
               type="button"
               onClick={() => setModal({ type: 'espressoManage' })}
-              className="bn-btn-ghost px-2.5 py-1.5 text-xs font-semibold"
+              className="bn-btn-ghost px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap"
             >
               ↕ 순서·표시
             </button>
@@ -697,7 +697,7 @@ export const BrewTab: React.FC = () => {
           <button
             type="button"
             onClick={() => setModal({ type: 'addRecipe' })}
-            className="bn-btn-ghost px-2.5 py-1.5 text-xs font-semibold"
+            className="bn-btn-ghost px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap"
           >
             + 추가
           </button>
