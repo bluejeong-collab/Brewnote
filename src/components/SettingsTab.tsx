@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { useBrew } from '../context/BrewContext';
 import { ACCENT_PRESETS, CURATED_PALETTE_SWATCHES } from '../data/defaults';
 import { computeCustomAccentTokens, normalizeHex } from '../utils/color';
+import { getSavedGeminiApiKey, saveGeminiApiKey, testGeminiApiKey } from '../utils/geminiVision';
 import type { FontSizeMode } from '../types';
 
 const FONT_SIZE_OPTIONS: Array<{ id: FontSizeMode; label: string; desc: string }> = [
@@ -26,7 +27,39 @@ export const SettingsTab: React.FC = () => {
   } = useBrew();
 
   const [hexDraft, setHexDraft] = useState(state.customAccentHex);
+  const [apiKeyInput, setApiKeyInput] = useState(() => getSavedGeminiApiKey());
+  const [savedKeyExists, setSavedKeyExists] = useState(() => Boolean(getSavedGeminiApiKey()));
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [testingKey, setTestingKey] = useState(false);
+  const [keyTestMsg, setKeyTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleSaveApiKey = () => {
+    const clean = apiKeyInput.trim();
+    saveGeminiApiKey(clean);
+    setSavedKeyExists(Boolean(clean));
+    setKeyTestMsg(null);
+    showToast(clean ? 'Gemini API 키를 이 기기에 저장했습니다' : '저장된 Gemini API 키를 삭제했습니다');
+  };
+
+  const handleTestApiKey = async () => {
+    const clean = apiKeyInput.trim();
+    if (!clean) {
+      showToast('테스트할 Gemini API 키를 입력해 주세요');
+      return;
+    }
+    setTestingKey(true);
+    setKeyTestMsg(null);
+    const res = await testGeminiApiKey(clean);
+    setTestingKey(false);
+    if (res.ok) {
+      saveGeminiApiKey(clean);
+      setSavedKeyExists(true);
+      setKeyTestMsg({ ok: true, text: `✓ 연결 성공 (${res.model}) · API 키가 자동 저장되었습니다.` });
+    } else {
+      setKeyTestMsg({ ok: false, text: `✕ 연결 실패: ${res.error || '키를 다시 확인해 주세요.'}` });
+    }
+  };
 
   const previewTokens = computeCustomAccentTokens(hexDraft);
 
@@ -276,7 +309,93 @@ export const SettingsTab: React.FC = () => {
         </div>
       </section>
 
-      {/* 4. Data Backup & Restore */}
+      {/* 4. Gemini Vision AI Key */}
+      <section className="bn-card p-5 space-y-3.5">
+        <div className="flex items-start justify-between gap-2 flex-wrap">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-bold text-[#f5f5f3]">🤖 AI 원두 이미지 분석 (Gemini API)</h2>
+              <span
+                className="text-xs font-semibold px-2 py-0.5 rounded-[2px]"
+                style={{
+                  background: savedKeyExists ? 'var(--bn-sage-soft)' : 'rgba(255,255,255,0.07)',
+                  color: savedKeyExists ? 'var(--bn-sage)' : '#9a9aa6'
+                }}
+              >
+                {savedKeyExists ? '● 연결됨' : '미설정'}
+              </span>
+            </div>
+            <p className="text-sm text-[#8e8e98] mt-1 leading-relaxed">
+              스마트스토어·쿠팡 상세페이지 캡처나 원두 봉투 사진 속 <strong>원두명·로스터리·맛·가공·배전도·원산지</strong>를 AI가 읽어 자동 입력합니다. 키는 이 기기 브라우저에만 저장되며 JSON 백업에는 포함되지 않습니다.
+            </p>
+          </div>
+          <a
+            href="https://aistudio.google.com/apikey"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold no-underline shrink-0"
+          >
+            무료 API 키 발급 ↗
+          </a>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[220px]">
+            <input
+              type={showApiKey ? 'text' : 'password'}
+              value={apiKeyInput}
+              onChange={(e) => setApiKeyInput(e.target.value)}
+              placeholder="AIzaSy..."
+              autoComplete="off"
+              className="bn-input w-full px-3 py-2.5 pr-12 text-sm font-mono"
+            />
+            <button
+              type="button"
+              onClick={() => setShowApiKey((v) => !v)}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-[#9a9aa6] hover:text-[#f5f5f3] px-1.5 py-1 cursor-pointer"
+            >
+              {showApiKey ? '숨김' : '보기'}
+            </button>
+          </div>
+          <button
+            type="button"
+            disabled={testingKey}
+            onClick={handleTestApiKey}
+            className="bn-btn-accent px-4 py-2.5 text-sm shrink-0"
+          >
+            {testingKey ? '확인 중...' : '연결 테스트 · 저장'}
+          </button>
+          <button type="button" onClick={handleSaveApiKey} className="bn-btn-ghost px-3.5 py-2.5 text-sm shrink-0">
+            저장
+          </button>
+          {savedKeyExists && (
+            <button
+              type="button"
+              onClick={() => {
+                setApiKeyInput('');
+                saveGeminiApiKey('');
+                setSavedKeyExists(false);
+                setKeyTestMsg(null);
+                showToast('저장된 Gemini API 키를 삭제했습니다');
+              }}
+              className="bn-btn-ghost px-3 py-2.5 text-xs text-[#e03e36] shrink-0"
+            >
+              삭제
+            </button>
+          )}
+        </div>
+
+        {keyTestMsg && (
+          <div
+            className="text-xs font-medium"
+            style={{ color: keyTestMsg.ok ? 'var(--bn-sage)' : 'var(--bn-warn)' }}
+          >
+            {keyTestMsg.text}
+          </div>
+        )}
+      </section>
+
+      {/* 5. Data Backup & Restore */}
       <section className="bn-card p-5 space-y-3">
         <div>
           <h2 className="text-base font-bold text-[#f5f5f3]">데이터 백업 · 복원 (JSON)</h2>

@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useBrew } from '../context/BrewContext';
 import { DRIPPERS, POUR_METHODS } from '../data/equipment';
 import { ACCENT_PRESETS, CURATED_PALETTE_SWATCHES } from '../data/defaults';
 import { POUR_TECHNIQUES } from '../data/techniques';
 import { parseBeanFromTextAndUrl, tryFetchBeanMetadata } from '../utils/beanParser';
+import { analyzeBeanImagesWithGemini, getSavedGeminiApiKey } from '../utils/geminiVision';
 import { computeCustomAccentTokens, normalizeHex } from '../utils/color';
 import type { BrewMode, DripTierId, EspTierId } from '../types';
 
@@ -44,15 +45,20 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
   initialText = '',
   initialTitle = ''
 }) => {
-  const { closeModal, addBean, showToast } = useBrew();
+  const { closeModal, addBean, setTab, showToast } = useBrew();
   const [urlInput, setUrlInput] = useState(initialUrl);
   const [pasteInput, setPasteInput] = useState(
     [initialTitle, initialText].filter(Boolean).join('\n').trim()
   );
   const [analyzing, setAnalyzing] = useState(false);
+  const [aiAnalyzing, setAiAnalyzing] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [statusTone, setStatusTone] = useState<'ok' | 'warn'>('ok');
   const [fetchedPreview, setFetchedPreview] = useState<{ title: string; summary: string } | null>(null);
+
+  const [imageItems, setImageItems] = useState<Array<{ file: File; previewUrl: string }>>([]);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const hasGeminiKey = Boolean(getSavedGeminiApiKey());
 
   const [name, setName] = useState('');
   const [roastery, setRoastery] = useState('');
@@ -63,6 +69,34 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
   const [grams, setGrams] = useState('200');
   const [notesText, setNotesText] = useState('');
   const [sourceUrl, setSourceUrl] = useState(initialUrl);
+
+  useEffect(() => {
+    return () => {
+      imageItems.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const appendImages = (fileList: FileList | File[]) => {
+    const incoming = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
+    if (incoming.length === 0) return;
+    setImageItems((prev) => {
+      const remain = Math.max(0, 4 - prev.length);
+      const next = incoming.slice(0, remain).map((file) => ({
+        file,
+        previewUrl: URL.createObjectURL(file)
+      }));
+      return [...prev, ...next];
+    });
+  };
+
+  const removeImageAt = (idx: number) => {
+    setImageItems((prev) => {
+      const target = prev[idx];
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((_, i) => i !== idx);
+    });
+  };
 
   const applyParsed = (
     parsed: ReturnType<typeof parseBeanFromTextAndUrl>,
@@ -79,6 +113,45 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
     if (parsed.sourceUrl) setSourceUrl(parsed.sourceUrl);
     setStatusTone(tone);
     setStatusMsg(msg);
+  };
+
+  const handleAnalyzeImagesWithAI = async () => {
+    const apiKey = getSavedGeminiApiKey();
+    if (!apiKey) {
+      showToast('설정 탭에서 무료 Gemini API 키를 먼저 등록해 주세요');
+      return;
+    }
+    if (imageItems.length === 0) {
+      showToast('분석할 상세페이지 캡처 또는 원두 봉투 사진을 선택해 주세요');
+      return;
+    }
+    setAiAnalyzing(true);
+    setFetchedPreview(null);
+    setStatusTone('ok');
+    setStatusMsg(`AI가 이미지 ${imageItems.length}장에서 원두명·로스터리·맛·가공·배전도·원산지를 판독하는 중...`);
+    try {
+      const res = await analyzeBeanImagesWithGemini(
+        imageItems.map((i) => i.file),
+        apiKey,
+        urlInput.trim()
+      );
+      if (res.aiSummary) {
+        setFetchedPreview({
+          title: `AI 판독 요약 (${res.model})`,
+          summary: res.aiSummary
+        });
+      }
+      applyParsed(
+        res.parsed,
+        `✓ AI가 이미지에서 원두 정보를 자동 추출했습니다. 아래 항목을 확인 후 저장해 주세요.`,
+        'ok'
+      );
+    } catch (err) {
+      setStatusTone('warn');
+      setStatusMsg(err instanceof Error ? err.message : '이미지 AI 분석 중 오류가 발생했습니다.');
+    } finally {
+      setAiAnalyzing(false);
+    }
   };
 
   const runUrlAnalysis = async (targetUrl: string) => {
@@ -115,7 +188,7 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
     } else {
       applyParsed(
         res.parsed,
-        '⚠ 해외 서버 접근 차단(403/보안확인)이 걸린 쇼핑몰입니다. 페이지 본문을 복사해 [📋 클립보드 원탭 분석]을 누르거나 브라우저 [공유 → BREWNOTE]로 등록해 주세요.',
+        '⚠ 외부 접속이 차단된 쇼핑몰(스마트스토어·아임웹 등)입니다. 상단 [📷 스크린샷/사진 AI 분석]에 상세페이지 캡처를 올리시면 이미지 속 맛·배전도·원산지까지 바로 추출됩니다.',
         'warn'
       );
     }
@@ -210,86 +283,192 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
 
   return (
     <ModalShell
-      title="새 원두 등록 (URL · 클립보드 자동 분석)"
-      subtitle="원두 URL을 입력하거나, 접근 차단 쇼핑몰은 본문 복사 후 클립보드 원탭 분석·공유하기로 바로 채울 수 있습니다."
+      title="새 원두 등록 (사진 AI · URL 자동 분석)"
+      subtitle="상세페이지 캡처·봉투 사진을 올리면 AI가 원두명·로스터리·맛·배전도·원산지를 자동으로 읽어옵니다."
       onClose={closeModal}
     >
-      {/* URL & Clipboard Auto-Parser Box */}
-      <div className="bn-subcard p-3.5 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-bold" style={{ color: 'var(--bn-accent)' }}>
-            🔗 원두 페이지 자동 접속 · 분석
-          </span>
-          <button
-            type="button"
-            disabled={analyzing}
-            onClick={handleClipboardOneTap}
-            className="bn-btn-ghost px-2.5 py-1 text-xs font-semibold shrink-0"
-          >
-            📋 클립보드 원탭 분석
-          </button>
-        </div>
-        <div className="flex gap-1.5">
+      <div
+        className="space-y-3"
+        onPaste={(e) => {
+          const items = e.clipboardData?.items;
+          if (!items) return;
+          const pastedImages: File[] = [];
+          for (let i = 0; i < items.length; i++) {
+            if (items[i].type.startsWith('image/')) {
+              const f = items[i].getAsFile();
+              if (f) pastedImages.push(f);
+            }
+          }
+          if (pastedImages.length > 0) {
+            appendImages(pastedImages);
+            showToast(`클립보드 이미지 ${pastedImages.length}장을 추가했습니다`);
+          }
+        }}
+      >
+        {/* 1. AI Image / Screenshot Vision Analysis Box */}
+        <div
+          className="bn-subcard p-3.5 space-y-2.5"
+          style={{ borderLeft: '3px solid var(--bn-accent)' }}
+        >
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-xs font-bold" style={{ color: 'var(--bn-accent)' }}>
+              📷 스크린샷 · 봉투 사진 AI 자동 분석 (스마트스토어 추천)
+            </span>
+            <span className="text-xs text-[#9a9aa6] tabular">{imageItems.length} / 4장</span>
+          </div>
+
           <input
-            type="url"
-            value={urlInput}
-            onChange={(e) => setUrlInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                handleAnalyzeUrl();
-              }
+            ref={imageInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            onChange={(e) => {
+              if (e.target.files) appendImages(e.target.files);
+              e.target.value = '';
             }}
-            placeholder="https://abrahamcoffee.com/product/..."
-            className="bn-input flex-1 px-3 py-2 text-sm"
+            className="hidden"
           />
-          <button
-            type="button"
-            disabled={analyzing}
-            onClick={handleAnalyzeUrl}
-            className="bn-btn-accent px-3.5 py-2 text-xs shrink-0"
-          >
-            {analyzing ? '접속 중...' : '페이지 분석'}
-          </button>
+
+          {!hasGeminiKey ? (
+            <div className="bg-[#141417] border border-white/[0.06] rounded p-3 space-y-2">
+              <div className="text-xs text-[#c8c8d2] leading-relaxed">
+                스마트스토어 상세 이미지나 원두 봉투 사진을 AI로 자동 판독하려면 <strong>설정 탭</strong>에 무료 Gemini API 키를 1회 등록해 주세요.
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  closeModal();
+                  setTab('settings');
+                }}
+                className="bn-btn-accent px-3 py-1.5 text-xs"
+              >
+                ⚙ 설정에서 무료 Gemini API 키 등록하기 →
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={aiAnalyzing || imageItems.length >= 4}
+                  onClick={() => imageInputRef.current?.click()}
+                  className="bn-btn-ghost px-3 py-2 text-xs font-semibold disabled:opacity-40"
+                >
+                  + 캡처 / 사진 선택 (최대 4장)
+                </button>
+                <button
+                  type="button"
+                  disabled={aiAnalyzing || imageItems.length === 0}
+                  onClick={handleAnalyzeImagesWithAI}
+                  className="bn-btn-accent px-3.5 py-2 text-xs font-bold disabled:opacity-40"
+                >
+                  {aiAnalyzing ? '✨ AI 판독 중...' : '✨ AI로 원두 정보 자동 추출'}
+                </button>
+              </div>
+
+              {imageItems.length > 0 && (
+                <div className="grid grid-cols-4 gap-2 pt-1">
+                  {imageItems.map((item, idx) => (
+                    <div
+                      key={item.previewUrl}
+                      className="relative aspect-square rounded overflow-hidden border border-white/[0.1] bg-[#0a0a0c]"
+                    >
+                      <img src={item.previewUrl} alt={`업로드 ${idx + 1}`} className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => removeImageAt(idx)}
+                        className="absolute top-1 right-1 w-5 h-5 rounded bg-black/75 text-white text-[10px] flex items-center justify-center cursor-pointer"
+                        aria-label="이미지 삭제"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="text-[11px] text-[#8e8e98]">
+                💡 팁: 스마트스토어 상품명 화면 1장 + 맛/배전도 상세 이미지 1장을 같이 올리면 가장 정확합니다. (이미지 붙여넣기도 가능)
+              </div>
+            </>
+          )}
         </div>
 
-        {statusMsg && (
-          <div
-            className="text-xs leading-relaxed"
-            style={{ color: statusTone === 'ok' ? 'var(--bn-sage)' : 'var(--bn-warn)' }}
-          >
-            {statusMsg}
-          </div>
-        )}
-
-        {fetchedPreview && (fetchedPreview.title || fetchedPreview.summary) && (
-          <div className="bg-[#141417] border border-white/[0.06] rounded px-3 py-2 space-y-0.5 text-xs">
-            {fetchedPreview.title && (
-              <div className="text-[#f5f5f3] font-semibold truncate">📄 {fetchedPreview.title}</div>
-            )}
-            {fetchedPreview.summary && (
-              <div className="text-[#9a9aa6] line-clamp-2">{fetchedPreview.summary}</div>
-            )}
-          </div>
-        )}
-
-        <details open={statusTone === 'warn'} className="text-xs text-[#9a9aa6]">
-          <summary className="cursor-pointer hover:text-[#f5f5f3]">
-            접근 차단 사이트용 · 상품 설명 텍스트 / JSON 붙여넣기
-          </summary>
-          <div className="mt-2 space-y-2">
-            <textarea
-              rows={3}
-              value={pasteInput}
-              onChange={(e) => setPasteInput(e.target.value)}
-              placeholder="쇼핑몰 상품 설명을 그대로 복사·붙여넣기 하거나 JSON을 붙여넣으세요"
-              className="bn-input w-full px-3 py-2 text-sm resize-none"
-            />
-            <button type="button" onClick={handleAnalyzeText} className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold">
-              텍스트/JSON 자동 파싱 적용
+        {/* 2. URL & Clipboard Auto-Parser Box */}
+        <div className="bn-subcard p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-[#d6d6de]">🔗 URL · 클립보드 자동 분석 (선택)</span>
+            <button
+              type="button"
+              disabled={analyzing}
+              onClick={handleClipboardOneTap}
+              className="bn-btn-ghost px-2.5 py-1 text-xs font-semibold shrink-0"
+            >
+              📋 클립보드 원탭
             </button>
           </div>
-        </details>
+          <div className="flex gap-1.5">
+            <input
+              type="url"
+              value={urlInput}
+              onChange={(e) => setUrlInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAnalyzeUrl();
+                }
+              }}
+              placeholder="https://smartstore.naver.com/..."
+              className="bn-input flex-1 px-3 py-2 text-sm"
+            />
+            <button
+              type="button"
+              disabled={analyzing}
+              onClick={handleAnalyzeUrl}
+              className="bn-btn-ghost px-3 py-2 text-xs font-semibold shrink-0"
+            >
+              {analyzing ? '접속 중...' : '페이지 분석'}
+            </button>
+          </div>
+
+          {statusMsg && (
+            <div
+              className="text-xs leading-relaxed"
+              style={{ color: statusTone === 'ok' ? 'var(--bn-sage)' : 'var(--bn-warn)' }}
+            >
+              {statusMsg}
+            </div>
+          )}
+
+          {fetchedPreview && (fetchedPreview.title || fetchedPreview.summary) && (
+            <div className="bg-[#141417] border border-white/[0.06] rounded px-3 py-2 space-y-0.5 text-xs">
+              {fetchedPreview.title && (
+                <div className="text-[#f5f5f3] font-semibold truncate">📄 {fetchedPreview.title}</div>
+              )}
+              {fetchedPreview.summary && (
+                <div className="text-[#9a9aa6] line-clamp-2">{fetchedPreview.summary}</div>
+              )}
+            </div>
+          )}
+
+          <details className="text-xs text-[#9a9aa6]">
+            <summary className="cursor-pointer hover:text-[#f5f5f3]">
+              상품 설명 텍스트 / JSON 직접 붙여넣기 (선택)
+            </summary>
+            <div className="mt-2 space-y-2">
+              <textarea
+                rows={3}
+                value={pasteInput}
+                onChange={(e) => setPasteInput(e.target.value)}
+                placeholder="쇼핑몰 상품 설명을 그대로 복사·붙여넣기 하거나 JSON을 붙여넣으세요"
+                className="bn-input w-full px-3 py-2 text-sm resize-none"
+              />
+              <button type="button" onClick={handleAnalyzeText} className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold">
+                텍스트/JSON 자동 파싱 적용
+              </button>
+            </div>
+          </details>
+        </div>
       </div>
 
       {/* Bean Form */}

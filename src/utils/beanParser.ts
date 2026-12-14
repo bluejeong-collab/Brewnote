@@ -438,8 +438,11 @@ export function parseBeanFromTextAndUrl(rawUrl = '', rawText = ''): ParsedBeanIn
             return seg;
           }
         });
-      if (!roastery && (host.includes('smartstore.naver.com') || host.includes('brand.naver.com')) && pathParts[0]) {
-        roastery = pathParts[0].replace(/[-_]+/g, ' ');
+      const isNaverStore = host.includes('smartstore.naver.com') || host.includes('brand.naver.com');
+      if (!roastery && isNaverStore && pathParts[0]) {
+        const storeSlug = pathParts[0].toLowerCase();
+        const mapped = ROASTERY_DOMAIN_MAP.find(([key]) => key.split('.')[0] === storeSlug);
+        roastery = mapped ? mapped[1] : pathParts[0].replace(/[-_]+/g, ' ');
       }
       if (!roastery && host) {
         const baseHost = host.split('.')[0];
@@ -449,7 +452,8 @@ export function parseBeanFromTextAndUrl(rawUrl = '', rawText = ''): ParsedBeanIn
       }
       const skipSeg =
         /^(product|products|goods|goods_view|item|items|category|display|shop|detail|list|view|index|main|coffee|beans?|roasting|ko|en|us|eng|\d+)$/i;
-      const meaningful = pathParts
+      const slugCandidates = isNaverStore ? pathParts.slice(1) : pathParts;
+      const meaningful = slugCandidates
         .map((seg) => seg.replace(/\.(html?|php|aspx?|jsp)$/i, '').trim())
         .filter((seg) => !skipSeg.test(seg) && seg.length >= 2);
       if (meaningful.length > 0) {
