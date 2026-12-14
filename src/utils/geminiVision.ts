@@ -1,7 +1,14 @@
 import type { ParsedBeanInfo } from './beanParser';
 
 const GEMINI_KEY_STORAGE = 'brewnote_gemini_api_key_v1';
-const FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.0-flash', 'gemini-2.5-flash', 'gemini-flash-latest'];
+const GEMINI_MODEL_STORAGE = 'brewnote_gemini_model_v1';
+export const FALLBACK_GEMINI_MODELS = [
+  'gemini-3.8-flash',
+  'gemini-3.5-flash',
+  'gemini-3.0-flash',
+  'gemini-2.5-flash',
+  'gemini-flash-latest'
+];
 
 let cachedDiscoveredModels: { keyHash: string; models: string[] } | null = null;
 
@@ -22,6 +29,23 @@ export function saveGeminiApiKey(key: string): void {
     } else {
       localStorage.setItem(GEMINI_KEY_STORAGE, clean);
     }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function getSavedGeminiModel(): string {
+  try {
+    return (localStorage.getItem(GEMINI_MODEL_STORAGE) || 'auto').trim() || 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+export function saveGeminiModel(model: string): void {
+  try {
+    const clean = model.trim() || 'auto';
+    localStorage.setItem(GEMINI_MODEL_STORAGE, clean);
   } catch {
     // Ignore storage quota errors
   }
@@ -65,7 +89,7 @@ async function discoverCandidateModels(cleanKey: string): Promise<{ models: stri
       if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
         return { models: [], authError: msg };
       }
-      return { models: FALLBACK_MODELS };
+      return { models: FALLBACK_GEMINI_MODELS };
     }
     const json = await resp.json();
     const list: Array<{ name?: string; supportedGenerationMethods?: string[] }> = Array.isArray(json?.models)
@@ -80,13 +104,13 @@ async function discoverCandidateModels(cleanKey: string): Promise<{ models: stri
       .sort((a, b) => b.score - a.score)
       .map((x) => x.id);
 
-    const merged = Array.from(new Set([...ranked, ...FALLBACK_MODELS]));
+    const merged = Array.from(new Set([...ranked, ...FALLBACK_GEMINI_MODELS]));
     if (ranked.length > 0) {
       cachedDiscoveredModels = { keyHash, models: merged };
     }
     return { models: merged };
   } catch {
-    return { models: FALLBACK_MODELS };
+    return { models: FALLBACK_GEMINI_MODELS };
   }
 }
 
@@ -154,7 +178,10 @@ function normalizeRoastLevel(raw: string | undefined): string {
   return '';
 }
 
-export async function testGeminiApiKey(apiKey: string): Promise<{ ok: boolean; model?: string; error?: string }> {
+export async function testGeminiApiKey(
+  apiKey: string,
+  preferredModel = 'auto'
+): Promise<{ ok: boolean; model?: string; availableModels?: string[]; error?: string }> {
   const cleanKey = apiKey.trim();
   if (!cleanKey) return { ok: false, error: 'API 키를 입력해 주세요.' };
 
@@ -166,8 +193,12 @@ export async function testGeminiApiKey(apiKey: string): Promise<{ ok: boolean; m
     return { ok: false, error: '사용 가능한 Gemini 모델을 찾지 못했습니다.' };
   }
 
-  // Verify the top discovered model accepts generateContent
-  for (const model of models.slice(0, 4)) {
+  const testOrder =
+    preferredModel && preferredModel !== 'auto'
+      ? Array.from(new Set([preferredModel, ...models]))
+      : models;
+
+  for (const model of testOrder.slice(0, 5)) {
     try {
       const resp = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
@@ -182,19 +213,19 @@ export async function testGeminiApiKey(apiKey: string): Promise<{ ok: boolean; m
         }
       );
       if (resp.ok) {
-        return { ok: true, model };
+        return { ok: true, model, availableModels: models };
       }
       const errJson = await resp.json().catch(() => null);
       const msg = String(errJson?.error?.message || `HTTP ${resp.status}`);
       if (resp.status === 404 || /no longer available|not found|deprecated/i.test(msg)) {
         continue;
       }
-      return { ok: false, error: msg };
+      return { ok: false, availableModels: models, error: msg };
     } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : '네트워크 오류' };
+      return { ok: false, availableModels: models, error: e instanceof Error ? e.message : '네트워크 오류' };
     }
   }
-  return { ok: false, error: '사용 가능한 Gemini 모델을 확인하지 못했습니다.' };
+  return { ok: false, availableModels: models, error: '사용 가능한 Gemini 모델을 확인하지 못했습니다.' };
 }
 
 export interface GeminiBeanVisionResult {
@@ -216,10 +247,15 @@ export async function analyzeBeanImagesWithGemini(
     throw new Error('분석할 이미지를 1장 이상 선택해 주세요.');
   }
 
-  const { models, authError } = await discoverCandidateModels(cleanKey);
+  const { models: discovered, authError } = await discoverCandidateModels(cleanKey);
   if (authError) {
     throw new Error(`Gemini API 인증 오류: ${authError}`);
   }
+  const preferred = getSavedGeminiModel();
+  const models =
+    preferred && preferred !== 'auto'
+      ? Array.from(new Set([preferred, ...discovered]))
+      : discovered;
 
   const targetFiles = files.slice(0, 4);
   const inlineParts = await Promise.all(

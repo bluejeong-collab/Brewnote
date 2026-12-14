@@ -2,7 +2,14 @@ import React, { useRef, useState } from 'react';
 import { useBrew } from '../context/BrewContext';
 import { ACCENT_PRESETS, CURATED_PALETTE_SWATCHES } from '../data/defaults';
 import { computeCustomAccentTokens, normalizeHex } from '../utils/color';
-import { getSavedGeminiApiKey, saveGeminiApiKey, testGeminiApiKey } from '../utils/geminiVision';
+import {
+  FALLBACK_GEMINI_MODELS,
+  getSavedGeminiApiKey,
+  getSavedGeminiModel,
+  saveGeminiApiKey,
+  saveGeminiModel,
+  testGeminiApiKey
+} from '../utils/geminiVision';
 import type { FontSizeMode } from '../types';
 
 const FONT_SIZE_OPTIONS: Array<{ id: FontSizeMode; label: string; desc: string }> = [
@@ -29,6 +36,8 @@ export const SettingsTab: React.FC = () => {
   const [hexDraft, setHexDraft] = useState(state.customAccentHex);
   const [apiKeyInput, setApiKeyInput] = useState(() => getSavedGeminiApiKey());
   const [savedKeyExists, setSavedKeyExists] = useState(() => Boolean(getSavedGeminiApiKey()));
+  const [selectedModel, setSelectedModel] = useState(() => getSavedGeminiModel());
+  const [availableModels, setAvailableModels] = useState<string[]>(FALLBACK_GEMINI_MODELS);
   const [showApiKey, setShowApiKey] = useState(false);
   const [testingKey, setTestingKey] = useState(false);
   const [keyTestMsg, setKeyTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -37,9 +46,16 @@ export const SettingsTab: React.FC = () => {
   const handleSaveApiKey = () => {
     const clean = apiKeyInput.trim();
     saveGeminiApiKey(clean);
+    saveGeminiModel(selectedModel);
     setSavedKeyExists(Boolean(clean));
     setKeyTestMsg(null);
-    showToast(clean ? 'Gemini API 키를 이 기기에 저장했습니다' : '저장된 Gemini API 키를 삭제했습니다');
+    showToast(clean ? 'Gemini API 키와 모델을 저장했습니다' : '저장된 Gemini API 키를 삭제했습니다');
+  };
+
+  const handleModelChange = (nextModel: string) => {
+    setSelectedModel(nextModel);
+    saveGeminiModel(nextModel);
+    showToast(nextModel === 'auto' ? 'Gemini 모델을 자동 선택으로 변경했습니다' : `Gemini 모델을 ${nextModel}로 변경했습니다`);
   };
 
   const handleTestApiKey = async () => {
@@ -50,12 +66,19 @@ export const SettingsTab: React.FC = () => {
     }
     setTestingKey(true);
     setKeyTestMsg(null);
-    const res = await testGeminiApiKey(clean);
+    const res = await testGeminiApiKey(clean, selectedModel);
     setTestingKey(false);
+    if (res.availableModels && res.availableModels.length > 0) {
+      setAvailableModels(res.availableModels);
+    }
     if (res.ok) {
       saveGeminiApiKey(clean);
+      saveGeminiModel(selectedModel);
       setSavedKeyExists(true);
-      setKeyTestMsg({ ok: true, text: `✓ 연결 성공 (${res.model}) · API 키가 자동 저장되었습니다.` });
+      setKeyTestMsg({
+        ok: true,
+        text: `✓ 연결 성공 (${res.model}) · 지금 바로 원두 사진 분석을 사용하실 수 있습니다.`
+      });
     } else {
       setKeyTestMsg({ ok: false, text: `✕ 연결 실패: ${res.error || '키를 다시 확인해 주세요.'}` });
     }
@@ -383,6 +406,22 @@ export const SettingsTab: React.FC = () => {
               삭제
             </button>
           )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="text-xs font-semibold text-[#9a9aa6] shrink-0">사용 모델</label>
+          <select
+            value={selectedModel}
+            onChange={(e) => handleModelChange(e.target.value)}
+            className="bn-input px-3 py-2 text-sm flex-1 min-w-[200px]"
+          >
+            <option value="auto">자동 선택 (내 API 키의 최신 Flash 모델)</option>
+            {availableModels.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
         </div>
 
         {keyTestMsg && (
