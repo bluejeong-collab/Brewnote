@@ -128,8 +128,8 @@ export const LogsTab: React.FC = () => {
               {log.notes && <p className="text-sm text-[#e4e4ec] leading-relaxed">{log.notes}</p>}
 
               {log.suggestedAction && (
-                <div className="text-xs text-[#b4b4be] bg-[#0f0f12] px-3 py-2 rounded">
-                  💡 다이얼링 인 처방: {log.suggestedAction}
+                <div className="bn-subcard text-xs text-[#b4b4be] px-3 py-2">
+                  다이얼링 인 처방 · {log.suggestedAction}
                 </div>
               )}
             </div>

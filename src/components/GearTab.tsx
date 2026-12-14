@@ -2,6 +2,7 @@ import React from 'react';
 import { useBrew } from '../context/BrewContext';
 import { DRIPPERS, POUR_METHODS } from '../data/equipment';
 import { beanFreshness } from '../utils/brewCalc';
+import { IconExternalLink, IconHand, IconSnowflake, IconTent, IconZap } from './Icons';
 import type { GearSubTabId } from '../types';
 
 const SUB_TABS: Array<{ id: GearSubTabId; label: string }> = [
@@ -41,7 +42,7 @@ export const GearTab: React.FC = () => {
                 onClick={() => setModal({ type: 'addBean' })}
                 className="bn-btn-accent px-3.5 py-2 text-xs"
               >
-                + 원두 추가 (URL)
+                + 원두 추가
               </button>
             )}
             {state.gearSubTab === 'grinders' && (
@@ -91,20 +92,26 @@ export const GearTab: React.FC = () => {
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap mb-1">
                       <span
-                        className="text-xs font-semibold px-2 py-0.5 rounded-[2px]"
+                        className="text-xs font-semibold px-2 py-0.5 rounded-[2px] border"
                         style={{
+                          borderColor:
+                            fresh.tone === 'sage'
+                              ? 'rgba(99, 176, 125, 0.4)'
+                              : fresh.tone === 'warn'
+                                ? 'rgba(217, 131, 78, 0.4)'
+                                : 'var(--bn-border)',
                           background:
                             fresh.tone === 'sage'
                               ? 'var(--bn-sage-soft)'
                               : fresh.tone === 'warn'
                                 ? 'var(--bn-warn-soft)'
-                                : 'rgba(255,255,255,0.06)',
+                                : 'transparent',
                           color:
                             fresh.tone === 'sage'
                               ? 'var(--bn-sage)'
                               : fresh.tone === 'warn'
                                 ? 'var(--bn-warn)'
-                                : '#a6a6b2'
+                                : 'var(--bn-muted)'
                         }}
                       >
                         {fresh.label}
@@ -122,14 +129,18 @@ export const GearTab: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="w-full h-1.5 bg-white/[0.06] rounded-[1px] overflow-hidden">
+                <div className="w-full h-1 bg-white/[0.07] rounded-[1px] overflow-hidden">
                   <div className="h-full" style={{ width: `${pct}%`, background: 'var(--bn-accent)' }} />
                 </div>
 
                 {b.flavorNotes.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {b.flavorNotes.map((n, idx) => (
-                      <span key={idx} className="px-2.5 py-0.5 text-xs rounded-[2px] bg-white/[0.07] text-[#e4e4ec]">
+                      <span
+                        key={idx}
+                        className="px-2.5 py-0.5 text-xs rounded-[2px] border text-[#e4e4ec]"
+                        style={{ borderColor: 'var(--bn-border)' }}
+                      >
                         #{n}
                       </span>
                     ))}
@@ -137,19 +148,23 @@ export const GearTab: React.FC = () => {
                 )}
 
                 {b.nextDialInNote && (
-                  <div className="text-xs text-[#b4b4be] bg-[#0f0f12] px-3 py-2 rounded">
-                    🎯 다음 추출 메모: {b.nextDialInNote}
+                  <div className="bn-subcard text-xs text-[#b4b4be] px-3 py-2">
+                    다음 추출 메모 · {b.nextDialInNote}
                   </div>
                 )}
 
-                <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-white/[0.06]">
+                <div
+                  className="flex items-center justify-between gap-2 pt-2.5 border-t"
+                  style={{ borderColor: 'var(--bn-border)' }}
+                >
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => toggleBeanFrozen(b.id)}
                       className="bn-btn-ghost px-3 py-1.5 text-xs"
                     >
-                      {b.isFrozen ? '❄ 냉동 해제' : '❄ 냉동 보관'}
+                      <IconSnowflake size={13} />
+                      <span>{b.isFrozen ? '냉동 해제' : '냉동 보관'}</span>
                     </button>
                     {b.sourceUrl && (
                       <a
@@ -158,7 +173,8 @@ export const GearTab: React.FC = () => {
                         rel="noopener noreferrer"
                         className="bn-btn-ghost px-3 py-1.5 text-xs no-underline"
                       >
-                        상품 ↗
+                        <IconExternalLink size={12} />
+                        <span>상품</span>
                       </a>
                     )}
                   </div>
@@ -184,18 +200,26 @@ export const GearTab: React.FC = () => {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-xs font-semibold text-[#9a9aa6]">
-                      {g.type === 'manual' ? '✋ 수동' : '⚡ 전동'}
+                    <span className="text-xs font-semibold text-[#9a9aa6] inline-flex items-center gap-1">
+                      {g.type === 'manual' ? <IconHand size={12} /> : <IconZap size={12} />}
+                      <span>{g.type === 'manual' ? '수동' : '전동'}</span>
                     </span>
                     {g.isDefaultDrip && (
-                      <span className="text-xs px-2 py-0.5 rounded-[2px] bg-white/[0.08] text-[#f5f5f3]">
+                      <span
+                        className="text-xs px-2 py-0.5 rounded-[2px] border text-[#f5f5f3]"
+                        style={{ borderColor: 'var(--bn-border)' }}
+                      >
                         드립 기본
                       </span>
                     )}
                     {g.isDefaultEspresso && (
                       <span
-                        className="text-xs px-2 py-0.5 rounded-[2px]"
-                        style={{ background: 'var(--bn-accent-soft)', color: 'var(--bn-accent)' }}
+                        className="text-xs px-2 py-0.5 rounded-[2px] border"
+                        style={{
+                          borderColor: 'var(--bn-accent-border)',
+                          background: 'var(--bn-accent-soft)',
+                          color: 'var(--bn-accent)'
+                        }}
                       >
                         에스프레소 기본
                       </span>
@@ -207,11 +231,10 @@ export const GearTab: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => toggleGrinderCamping(g.id)}
-                  className={`px-3 py-1.5 text-xs rounded font-semibold cursor-pointer ${
-                    g.isCamping ? 'bn-btn-accent' : 'bn-pill'
-                  }`}
+                  className={`px-3 py-1.5 text-xs font-semibold ${g.isCamping ? 'bn-btn-accent' : 'bn-pill'}`}
                 >
-                  ⛺ 캠핑 {g.isCamping ? 'ON' : 'OFF'}
+                  <IconTent size={13} />
+                  <span>캠핑 {g.isCamping ? 'ON' : 'OFF'}</span>
                 </button>
               </div>
 
@@ -220,7 +243,10 @@ export const GearTab: React.FC = () => {
               </div>
               {g.note && <div className="text-xs text-[#8e8e98]">{g.note}</div>}
 
-              <div className="flex items-center gap-2 pt-2.5 border-t border-white/[0.06]">
+              <div
+                className="flex items-center gap-2 pt-2.5 border-t"
+                style={{ borderColor: 'var(--bn-border)' }}
+              >
                 <button
                   type="button"
                   onClick={() => setDefaultGrinder(g.id, 'drip')}
@@ -254,8 +280,12 @@ export const GearTab: React.FC = () => {
                     </span>
                     {m.isDefault && (
                       <span
-                        className="text-xs px-2 py-0.5 rounded-[2px]"
-                        style={{ background: 'var(--bn-accent-soft)', color: 'var(--bn-accent)' }}
+                        className="text-xs px-2 py-0.5 rounded-[2px] border"
+                        style={{
+                          borderColor: 'var(--bn-accent-border)',
+                          background: 'var(--bn-accent-soft)',
+                          color: 'var(--bn-accent)'
+                        }}
                       >
                         기본 머신
                       </span>
@@ -267,11 +297,10 @@ export const GearTab: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => toggleMachineCamping(m.id)}
-                  className={`px-3 py-1.5 text-xs rounded font-semibold cursor-pointer ${
-                    m.isCamping ? 'bn-btn-accent' : 'bn-pill'
-                  }`}
+                  className={`px-3 py-1.5 text-xs font-semibold ${m.isCamping ? 'bn-btn-accent' : 'bn-pill'}`}
                 >
-                  ⛺ 캠핑 {m.isCamping ? 'ON' : 'OFF'}
+                  <IconTent size={13} />
+                  <span>캠핑 {m.isCamping ? 'ON' : 'OFF'}</span>
                 </button>
               </div>
 
@@ -280,7 +309,7 @@ export const GearTab: React.FC = () => {
               </div>
               {m.warmupNote && <div className="text-xs text-[#8e8e98]">{m.warmupNote}</div>}
 
-              <div className="pt-2.5 border-t border-white/[0.06]">
+              <div className="pt-2.5 border-t" style={{ borderColor: 'var(--bn-border)' }}>
                 <button
                   type="button"
                   onClick={() => setDefaultMachine(m.id)}
@@ -311,11 +340,10 @@ export const GearTab: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => toggleDripperCamping(d.id)}
-                      className={`px-3 py-1.5 text-xs rounded font-semibold cursor-pointer shrink-0 ${
-                        isCamp ? 'bn-btn-accent' : 'bn-pill'
-                      }`}
+                      className={`px-3 py-1.5 text-xs font-semibold shrink-0 ${isCamp ? 'bn-btn-accent' : 'bn-pill'}`}
                     >
-                      ⛺ 캠핑 {isCamp ? 'ON' : 'OFF'}
+                      <IconTent size={13} />
+                      <span>캠핑 {isCamp ? 'ON' : 'OFF'}</span>
                     </button>
                   </div>
                 );
@@ -337,11 +365,10 @@ export const GearTab: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => togglePourMethodCamping(p.id)}
-                      className={`px-3 py-1.5 text-xs rounded font-semibold cursor-pointer shrink-0 ${
-                        isCamp ? 'bn-btn-accent' : 'bn-pill'
-                      }`}
+                      className={`px-3 py-1.5 text-xs font-semibold shrink-0 ${isCamp ? 'bn-btn-accent' : 'bn-pill'}`}
                     >
-                      ⛺ 캠핑 {isCamp ? 'ON' : 'OFF'}
+                      <IconTent size={13} />
+                      <span>캠핑 {isCamp ? 'ON' : 'OFF'}</span>
                     </button>
                   </div>
                 );

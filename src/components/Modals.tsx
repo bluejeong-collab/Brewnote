@@ -6,24 +6,31 @@ import { POUR_TECHNIQUES } from '../data/techniques';
 import { parseBeanFromTextAndUrl, tryFetchBeanMetadata } from '../utils/beanParser';
 import { analyzeBeanImagesWithGemini, getSavedGeminiApiKey } from '../utils/geminiVision';
 import { computeCustomAccentTokens, normalizeHex } from '../utils/color';
+import { IconCamera, IconClipboard, IconImage, IconLink, IconSettings, IconSparkles, IconTent } from './Icons';
 import type { BrewMode, DripTierId, EspTierId } from '../types';
 
-const ModalShell: React.FC<{ title: string; subtitle?: string; onClose: () => void; children: React.ReactNode }> = ({
-  title,
-  subtitle,
-  onClose,
-  children
-}) => (
+const ModalShell: React.FC<{
+  title: React.ReactNode;
+  subtitle?: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}> = ({ title, subtitle, onClose, children }) => (
   <div
     className="bn-modal-backdrop"
     onClick={(e) => {
       if (e.target === e.currentTarget) onClose();
     }}
   >
-    <div className="bn-card w-full max-w-lg max-h-[88vh] flex flex-col overflow-hidden bg-[#141417] border border-white/[0.12]">
-      <div className="px-4 py-3.5 border-b border-white/[0.06] flex items-start justify-between gap-2 shrink-0">
+    <div
+      className="bn-card w-full max-w-lg max-h-[88vh] flex flex-col overflow-hidden border"
+      style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border-strong)' }}
+    >
+      <div
+        className="px-4 py-3.5 border-b flex items-start justify-between gap-2 shrink-0"
+        style={{ borderColor: 'var(--bn-border)' }}
+      >
         <div>
-          <h3 className="text-[15px] font-bold text-[#f5f5f3]">{title}</h3>
+          <h3 className="text-[15px] font-bold text-[#f5f5f3] flex items-center gap-1.5">{title}</h3>
           {subtitle && <p className="text-[11px] text-[#8e8e98] mt-0.5">{subtitle}</p>}
         </div>
         <button
@@ -309,11 +316,12 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
         {/* 1. AI Image / Screenshot Vision Analysis Box */}
         <div
           className="bn-subcard p-3.5 space-y-2.5"
-          style={{ borderLeft: '3px solid var(--bn-accent)' }}
+          style={{ borderLeft: '2px solid var(--bn-accent)' }}
         >
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="text-xs font-bold" style={{ color: 'var(--bn-accent)' }}>
-              📷 스크린샷 · 봉투 사진 AI 자동 분석 (스마트스토어 추천)
+            <span className="text-xs font-bold inline-flex items-center gap-1.5" style={{ color: 'var(--bn-accent)' }}>
+              <IconCamera size={14} />
+              <span>스크린샷 · 봉투 사진 AI 자동 분석</span>
             </span>
             <span className="text-xs text-[#9a9aa6] tabular">{imageItems.length} / 4장</span>
           </div>
@@ -342,7 +350,10 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
           />
 
           {!hasGeminiKey ? (
-            <div className="bg-[#141417] border border-white/[0.06] rounded p-3 space-y-2">
+            <div
+              className="border rounded p-3 space-y-2"
+              style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
+            >
               <div className="text-xs text-[#c8c8d2] leading-relaxed">
                 스마트스토어 상세 이미지나 원두 봉투 사진을 AI로 자동 판독하려면 <strong>설정 탭</strong>에 무료 Gemini API 키를 1회 등록해 주세요.
               </div>
@@ -354,7 +365,8 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
                 }}
                 className="bn-btn-accent px-3 py-1.5 text-xs"
               >
-                ⚙ 설정에서 무료 Gemini API 키 등록하기 →
+                <IconSettings size={13} />
+                <span>설정에서 무료 Gemini API 키 등록하기 →</span>
               </button>
             </div>
           ) : (
@@ -366,7 +378,8 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
                   onClick={() => cameraInputRef.current?.click()}
                   className="bn-btn-ghost py-2.5 px-3 text-xs font-bold disabled:opacity-40"
                 >
-                  📸 카메라 바로 촬영
+                  <IconCamera size={15} />
+                  <span>카메라 촬영</span>
                 </button>
                 <button
                   type="button"
@@ -374,7 +387,8 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
                   onClick={() => imageInputRef.current?.click()}
                   className="bn-btn-ghost py-2.5 px-3 text-xs font-semibold disabled:opacity-40"
                 >
-                  🖼 갤러리 · 캡처 선택
+                  <IconImage size={15} />
+                  <span>갤러리 · 캡처</span>
                 </button>
               </div>
 
@@ -384,7 +398,12 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
                 onClick={handleAnalyzeImagesWithAI}
                 className="bn-btn-accent w-full py-2.5 px-3.5 text-sm font-bold disabled:opacity-40"
               >
-                {aiAnalyzing ? '✨ AI 판독 중...' : `✨ AI로 원두 정보 자동 추출${imageItems.length > 0 ? ` (${imageItems.length}장)` : ''}`}
+                <IconSparkles size={15} />
+                <span>
+                  {aiAnalyzing
+                    ? 'AI 판독 중...'
+                    : `AI로 원두 정보 자동 추출${imageItems.length > 0 ? ` (${imageItems.length}장)` : ''}`}
+                </span>
               </button>
 
               {imageItems.length > 0 && (
@@ -392,13 +411,13 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
                   {imageItems.map((item, idx) => (
                     <div
                       key={item.previewUrl}
-                      className="relative aspect-square rounded overflow-hidden border border-white/[0.1] bg-[#0a0a0c]"
+                      className="relative aspect-square rounded overflow-hidden border border-white/[0.12] bg-[#0a0a0c]"
                     >
                       <img src={item.previewUrl} alt={`업로드 ${idx + 1}`} className="w-full h-full object-cover" />
                       <button
                         type="button"
                         onClick={() => removeImageAt(idx)}
-                        className="absolute top-1 right-1 w-5 h-5 rounded bg-black/75 text-white text-[10px] flex items-center justify-center cursor-pointer"
+                        className="absolute top-1 right-1 w-5 h-5 rounded bg-black/80 text-white text-[10px] flex items-center justify-center cursor-pointer"
                         aria-label="이미지 삭제"
                       >
                         ✕
@@ -409,7 +428,7 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
               )}
 
               <div className="text-xs text-[#9a9aa6]">
-                💡 원두 봉투 앞·뒷면을 바로 촬영하거나, 스마트스토어 캡처 1~2장을 함께 올리면 더 정확합니다. (최대 4장)
+                원두 봉투 앞·뒷면을 촬영하거나 스마트스토어 캡처 1~2장을 함께 올리면 더 정확합니다. (최대 4장)
               </div>
             </>
           )}
@@ -418,14 +437,18 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
         {/* 2. URL & Clipboard Auto-Parser Box */}
         <div className="bn-subcard p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-[#d6d6de]">🔗 URL · 클립보드 자동 분석 (선택)</span>
+            <span className="text-xs font-bold text-[#d6d6de] inline-flex items-center gap-1.5">
+              <IconLink size={13} />
+              <span>URL · 클립보드 자동 분석 (선택)</span>
+            </span>
             <button
               type="button"
               disabled={analyzing}
               onClick={handleClipboardOneTap}
               className="bn-btn-ghost px-2.5 py-1 text-xs font-semibold shrink-0"
             >
-              📋 클립보드 원탭
+              <IconClipboard size={13} />
+              <span>클립보드</span>
             </button>
           </div>
           <div className="flex gap-1.5">
@@ -462,9 +485,12 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
           )}
 
           {fetchedPreview && (fetchedPreview.title || fetchedPreview.summary) && (
-            <div className="bg-[#141417] border border-white/[0.06] rounded px-3 py-2 space-y-0.5 text-xs">
+            <div
+              className="border rounded px-3 py-2 space-y-0.5 text-xs"
+              style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
+            >
               {fetchedPreview.title && (
-                <div className="text-[#f5f5f3] font-semibold truncate">📄 {fetchedPreview.title}</div>
+                <div className="text-[#f5f5f3] font-semibold truncate">{fetchedPreview.title}</div>
               )}
               {fetchedPreview.summary && (
                 <div className="text-[#9a9aa6] line-clamp-2">{fetchedPreview.summary}</div>
@@ -752,7 +778,10 @@ const AddGrinderModal: React.FC = () => {
             onChange={(e) => setIsCamping(e.target.checked)}
             className="accent-[var(--bn-accent)]"
           />
-          <span>⛺ 캠핑 장비로 등록 (캠핑 모드 시 목록에 표시)</span>
+          <span className="inline-flex items-center gap-1.5">
+            <IconTent size={13} />
+            <span>캠핑 장비로 등록 (캠핑 모드 시 목록에 표시)</span>
+          </span>
         </label>
 
         <div className="flex justify-end gap-2 pt-2 border-t border-white/[0.06]">
@@ -879,7 +908,10 @@ const AddMachineModal: React.FC = () => {
             onChange={(e) => setIsCamping(e.target.checked)}
             className="accent-[var(--bn-accent)]"
           />
-          <span>⛺ 캠핑 장비로 등록</span>
+          <span className="inline-flex items-center gap-1.5">
+            <IconTent size={13} />
+            <span>캠핑 장비로 등록</span>
+          </span>
         </label>
 
         <div className="flex justify-end gap-2 pt-2 border-t border-white/[0.06]">
@@ -1192,7 +1224,12 @@ const CampingGearModal: React.FC = () => {
 
   return (
     <ModalShell
-      title="⛺ 캠핑 장비 일괄 설정"
+      title={
+        <>
+          <IconTent size={15} />
+          <span>캠핑 장비 일괄 설정</span>
+        </>
+      }
       subtitle="체크된 장비만 캠핑 모드 ON 시 브루잉 화면에 리스트업됩니다."
       onClose={closeModal}
     >
@@ -1319,8 +1356,12 @@ const ColorPaletteModal: React.FC = () => {
             />
           </div>
           <div
-            className="px-3 py-2 rounded text-xs font-bold shrink-0"
-            style={{ background: previewTokens.hex, color: previewTokens.fg }}
+            className="px-3 py-2 rounded text-xs font-bold shrink-0 border"
+            style={{
+              borderColor: previewTokens.hex,
+              background: previewTokens.soft,
+              color: previewTokens.hex
+            }}
           >
             미리보기
           </div>
@@ -1409,7 +1450,8 @@ const PourGuideModal: React.FC<{ recipeId: string }> = ({ recipeId }) => {
             <div key={tid} className="bn-subcard p-3.5 space-y-2.5">
               <div className="text-xs font-bold text-[#f5f5f3]">{guide.title}</div>
               <div
-                className="bg-[#141417] p-2 rounded border border-white/[0.05]"
+                className="p-2 rounded border"
+                style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
                 dangerouslySetInnerHTML={{ __html: guide.svg }}
               />
               <p className="text-xs text-[#b8b8c2] leading-relaxed">{guide.summary}</p>

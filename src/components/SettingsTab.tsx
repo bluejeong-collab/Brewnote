@@ -10,6 +10,7 @@ import {
   saveGeminiModel,
   testGeminiApiKey
 } from '../utils/geminiVision';
+import { IconArrowUpDown, IconBell, IconDownload, IconSparkles, IconTent, IconUpload } from './Icons';
 import type { FontSizeMode } from '../types';
 
 const FONT_SIZE_OPTIONS: Array<{ id: FontSizeMode; label: string; desc: string }> = [
@@ -221,8 +222,12 @@ export const SettingsTab: React.FC = () => {
               className="bn-input w-32 px-3 py-2 text-sm font-mono uppercase"
             />
             <div
-              className="px-4 py-2 rounded text-sm font-bold"
-              style={{ background: previewTokens.hex, color: previewTokens.fg }}
+              className="px-4 py-2 rounded text-sm font-bold border"
+              style={{
+                borderColor: previewTokens.hex,
+                background: previewTokens.soft,
+                color: previewTokens.hex
+              }}
             >
               적용 미리보기
             </div>
@@ -236,9 +241,10 @@ export const SettingsTab: React.FC = () => {
                   key={sw.hex}
                   type="button"
                   onClick={() => handleHexChange(sw.hex)}
-                  className="bg-[#141417] border px-2.5 py-2 rounded flex items-center gap-2 text-left cursor-pointer"
+                  className="border px-2.5 py-2 rounded flex items-center gap-2 text-left cursor-pointer"
                   style={{
-                    borderColor: active ? '#f5f5f3' : 'rgba(255,255,255,0.06)'
+                    background: 'var(--bn-surface)',
+                    borderColor: active ? '#f5f5f3' : 'var(--bn-border)'
                   }}
                 >
                   <span className="w-4 h-4 rounded-[2px] shrink-0" style={{ background: sw.hex }} />
@@ -258,9 +264,12 @@ export const SettingsTab: React.FC = () => {
           {/* Camping Mode */}
           <div className="py-3 flex items-center justify-between gap-3 flex-wrap">
             <div>
-              <div className="text-sm font-semibold text-[#f5f5f3]">⛺ 캠핑 모드</div>
+              <div className="text-sm font-semibold text-[#f5f5f3] flex items-center gap-2">
+                <IconTent size={15} />
+                <span>캠핑 모드</span>
+              </div>
               <div className="text-xs text-[#8e8e98] mt-0.5">
-                켜면 캠핑용으로 선택한 드리퍼·푸어 도구·그라인더·머신만 표시합니다.
+                켜면 자연 녹색 계열 테마로 전환되며 캠핑용으로 지정한 장비만 표시합니다.
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -274,9 +283,7 @@ export const SettingsTab: React.FC = () => {
               <button
                 type="button"
                 onClick={toggleCampingMode}
-                className={`px-4 py-2 text-xs font-bold rounded cursor-pointer ${
-                  state.campingMode ? 'bn-btn-accent' : 'bn-pill'
-                }`}
+                className={`px-4 py-2 text-xs font-bold ${state.campingMode ? 'bn-btn-accent' : 'bn-pill'}`}
               >
                 {state.campingMode ? 'ON' : 'OFF'}
               </button>
@@ -286,7 +293,10 @@ export const SettingsTab: React.FC = () => {
           {/* Timer Sound */}
           <div className="py-3 flex items-center justify-between gap-3">
             <div>
-              <div className="text-sm font-semibold text-[#f5f5f3]">🔔 타이머 단계 알림음</div>
+              <div className="text-sm font-semibold text-[#f5f5f3] flex items-center gap-2">
+                <IconBell size={15} />
+                <span>타이머 단계 알림음</span>
+              </div>
               <div className="text-xs text-[#8e8e98] mt-0.5">
                 푸어 단계 전환 및 추출 완료 시 차임 소리로 알려줍니다.
               </div>
@@ -294,9 +304,7 @@ export const SettingsTab: React.FC = () => {
             <button
               type="button"
               onClick={toggleSound}
-              className={`px-4 py-2 text-xs font-bold rounded cursor-pointer ${
-                state.soundOn ? 'bn-btn-accent' : 'bn-pill'
-              }`}
+              className={`px-4 py-2 text-xs font-bold ${state.soundOn ? 'bn-btn-accent' : 'bn-pill'}`}
             >
               {state.soundOn ? 'ON' : 'OFF'}
             </button>
@@ -305,7 +313,10 @@ export const SettingsTab: React.FC = () => {
           {/* Espresso Reorder / Hide */}
           <div className="py-3 flex items-center justify-between gap-3">
             <div>
-              <div className="text-sm font-semibold text-[#f5f5f3]">↕ 에스프레소 레시피 순서 · 표시</div>
+              <div className="text-sm font-semibold text-[#f5f5f3] flex items-center gap-2">
+                <IconArrowUpDown size={15} />
+                <span>에스프레소 레시피 순서 · 표시</span>
+              </div>
               <div className="text-xs text-[#8e8e98] mt-0.5">
                 브루잉 화면에 노출할 에스프레소 메뉴와 순서를 편집합니다.
               </div>
@@ -345,15 +356,17 @@ export const SettingsTab: React.FC = () => {
         <div className="flex items-start justify-between gap-2 flex-wrap">
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-base font-bold text-[#f5f5f3]">🤖 AI 원두 이미지 분석 (Gemini API)</h2>
+              <IconSparkles size={16} />
+              <h2 className="text-base font-bold text-[#f5f5f3]">AI 원두 이미지 분석 (Gemini API)</h2>
               <span
-                className="text-xs font-semibold px-2 py-0.5 rounded-[2px]"
+                className="text-xs font-semibold px-2 py-0.5 rounded-[2px] border"
                 style={{
-                  background: savedKeyExists ? 'var(--bn-sage-soft)' : 'rgba(255,255,255,0.07)',
-                  color: savedKeyExists ? 'var(--bn-sage)' : '#9a9aa6'
+                  borderColor: savedKeyExists ? 'rgba(99, 176, 125, 0.45)' : 'var(--bn-border)',
+                  background: savedKeyExists ? 'var(--bn-sage-soft)' : 'transparent',
+                  color: savedKeyExists ? 'var(--bn-sage)' : 'var(--bn-muted)'
                 }}
               >
-                {savedKeyExists ? '● 연결됨' : '미설정'}
+                {savedKeyExists ? '연결됨' : '미설정'}
               </span>
             </div>
             <p className="text-sm text-[#8e8e98] mt-1 leading-relaxed">
@@ -452,14 +465,16 @@ export const SettingsTab: React.FC = () => {
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <button type="button" onClick={handleExport} className="bn-btn-accent px-4 py-2.5 text-sm">
-            ⬇ 백업 파일 내보내기
+            <IconDownload size={15} />
+            <span>백업 파일 내보내기</span>
           </button>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
             className="bn-btn-ghost px-4 py-2.5 text-sm font-semibold"
           >
-            ⬆ 백업 파일 불러오기
+            <IconUpload size={15} />
+            <span>백업 파일 불러오기</span>
           </button>
           <input
             ref={fileInputRef}

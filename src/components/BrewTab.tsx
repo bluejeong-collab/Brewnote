@@ -10,6 +10,16 @@ import {
   getRecipeGrindSpec
 } from '../utils/brewCalc';
 import type { BrewStep, SimMode } from '../types';
+import {
+  IconArrowUpDown,
+  IconCompass,
+  IconExternalLink,
+  IconFlame,
+  IconHand,
+  IconSnowflake,
+  IconTent,
+  IconZap
+} from './Icons';
 import { TimerPanel } from './TimerPanel';
 
 const DRIP_TIER_LABELS: Record<string, string> = {
@@ -48,6 +58,19 @@ function useIsUnfolded(simMode: SimMode): boolean {
   if (simMode === 'unfolded') return true;
   return viewportWide;
 }
+
+const StepNumBadge: React.FC<{ num: string }> = ({ num }) => (
+  <span
+    className="text-xs font-bold px-2 py-0.5 rounded-[2px] tabular shrink-0 border"
+    style={{
+      borderColor: 'var(--bn-accent)',
+      background: 'var(--bn-accent-soft)',
+      color: 'var(--bn-accent)'
+    }}
+  >
+    {num}
+  </span>
+);
 
 export const BrewTab: React.FC = () => {
   const {
@@ -153,21 +176,16 @@ export const BrewTab: React.FC = () => {
     <section className="bn-card p-4 sm:p-5 space-y-4">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
-          <span
-            className="text-xs font-bold px-2 py-0.5 rounded-[2px] tabular"
-            style={{ background: 'var(--bn-accent)', color: 'var(--bn-accent-fg)' }}
-          >
-            01
-          </span>
+          <StepNumBadge num="01" />
           <h2 className="text-lg font-bold text-[#f5f5f3]">원두 선택</h2>
           <span className="text-xs text-[#8e8e98] tabular">{state.beans.length}종</span>
         </div>
         <button
           type="button"
           onClick={() => setModal({ type: 'addBean' })}
-          className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold"
+          className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold whitespace-nowrap"
         >
-          + 원두 추가 (URL)
+          + 원두 추가
         </button>
       </div>
 
@@ -192,27 +210,32 @@ export const BrewTab: React.FC = () => {
                   onClick={() => selectBean(bean.id)}
                   className="text-left p-3.5 rounded transition cursor-pointer"
                   style={{
-                    background: selected ? '#1b1b22' : '#0f0f12',
-                    border: '1px solid rgba(255,255,255,0.06)',
-                    borderBottom: selected ? '2px solid var(--bn-accent)' : '1px solid rgba(255,255,255,0.06)'
+                    background: selected ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)',
+                    border: selected ? '1px solid var(--bn-accent)' : '1px solid var(--bn-border)'
                   }}
                 >
                   <div className="flex items-center justify-between gap-2 mb-1.5">
                     <span
-                      className="text-xs font-semibold px-2 py-0.5 rounded-[2px]"
+                      className="text-xs font-semibold px-2 py-0.5 rounded-[2px] border"
                       style={{
+                        borderColor:
+                          fresh.tone === 'sage'
+                            ? 'rgba(99, 176, 125, 0.4)'
+                            : fresh.tone === 'warn'
+                              ? 'rgba(217, 131, 78, 0.4)'
+                              : 'var(--bn-border)',
                         background:
                           fresh.tone === 'sage'
                             ? 'var(--bn-sage-soft)'
                             : fresh.tone === 'warn'
                               ? 'var(--bn-warn-soft)'
-                              : 'rgba(255,255,255,0.06)',
+                              : 'transparent',
                         color:
                           fresh.tone === 'sage'
                             ? 'var(--bn-sage)'
                             : fresh.tone === 'warn'
                               ? 'var(--bn-warn)'
-                              : '#a6a6b2'
+                              : 'var(--bn-muted)'
                       }}
                     >
                       {fresh.label}
@@ -225,12 +248,12 @@ export const BrewTab: React.FC = () => {
                   <div className="text-sm text-[#9a9aa6] mt-0.5">
                     {bean.roastery || '로스터리 미입력'} · {bean.roastLevel} · {bean.process}
                   </div>
-                  <div className="w-full h-1.5 bg-white/[0.06] rounded-[1px] mt-2.5 overflow-hidden">
+                  <div className="w-full h-1 bg-white/[0.07] rounded-[1px] mt-2.5 overflow-hidden">
                     <div
                       className="h-full"
                       style={{
                         width: `${remainPct}%`,
-                        background: selected ? 'var(--bn-accent)' : 'rgba(255,255,255,0.22)'
+                        background: selected ? 'var(--bn-accent)' : 'rgba(255,255,255,0.24)'
                       }}
                     />
                   </div>
@@ -260,7 +283,8 @@ export const BrewTab: React.FC = () => {
                   {activeBean.flavorNotes.map((note, idx) => (
                     <span
                       key={idx}
-                      className="px-2.5 py-1 text-xs font-medium rounded-[2px] bg-white/[0.07] text-[#ededf2]"
+                      className="px-2.5 py-1 text-xs font-medium rounded-[2px] border"
+                      style={{ borderColor: 'var(--bn-border)', color: 'var(--bn-ink)' }}
                     >
                       #{note}
                     </span>
@@ -275,10 +299,10 @@ export const BrewTab: React.FC = () => {
           {/* Previous Feedback Auto-Applied Banner */}
           {activeBean && s.appliedDialIn && s.appliedDialIn.beanId === activeBean.id && (
             <div
-              className="px-3.5 py-3 rounded flex items-start justify-between gap-2.5"
+              className="px-3.5 py-3 rounded flex items-start justify-between gap-2.5 border"
               style={{
                 background: 'var(--bn-accent-soft)',
-                borderLeft: '3px solid var(--bn-accent)'
+                borderColor: 'var(--bn-accent-border)'
               }}
             >
               <div className="min-w-0 space-y-1">
@@ -322,12 +346,7 @@ export const BrewTab: React.FC = () => {
     <section className="bn-card p-4 sm:p-5 space-y-4">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
-          <span
-            className="text-xs font-bold px-2 py-0.5 rounded-[2px] tabular"
-            style={{ background: 'var(--bn-accent)', color: 'var(--bn-accent-fg)' }}
-          >
-            02
-          </span>
+          <StepNumBadge num="02" />
           <h2 className="text-lg font-bold text-[#f5f5f3]">모드 · 장비 · 분쇄도</h2>
         </div>
         {state.campingMode && (
@@ -336,17 +355,21 @@ export const BrewTab: React.FC = () => {
             onClick={() => setModal({ type: 'campingGear' })}
             className="bn-btn-ghost px-2.5 py-1 text-xs font-semibold"
           >
-            ⛺ 장비 편집
+            <IconTent size={13} />
+            <span>장비 편집</span>
           </button>
         )}
       </div>
 
       {state.campingMode && (
         <div
-          className="px-3.5 py-2.5 rounded text-xs flex items-center justify-between gap-2"
-          style={{ background: 'var(--bn-accent-soft)', borderLeft: '3px solid var(--bn-accent)' }}
+          className="px-3.5 py-2.5 rounded text-xs flex items-center justify-between gap-2 border"
+          style={{ background: 'var(--bn-accent-soft)', borderColor: 'var(--bn-accent-border)' }}
         >
-          <span className="text-[#ededf2] font-medium">⛺ 캠핑 모드 ON · 캠핑 장비만 표시 중</span>
+          <span className="flex items-center gap-2 font-medium" style={{ color: 'var(--bn-accent)' }}>
+            <IconTent size={14} />
+            <span>캠핑 모드 ON · 자연 녹색 테마 &amp; 캠핑 장비만 표시 중</span>
+          </span>
           <button
             type="button"
             onClick={() => setModal({ type: 'campingGear' })}
@@ -362,18 +385,14 @@ export const BrewTab: React.FC = () => {
         <button
           type="button"
           onClick={() => selectMode('drip')}
-          className={`py-3 text-sm font-bold rounded transition cursor-pointer ${
-            isDrip ? 'bn-btn-accent' : 'bn-pill'
-          }`}
+          className={`py-3 text-sm font-bold ${isDrip ? 'bn-btn-accent' : 'bn-pill'}`}
         >
           핸드드립
         </button>
         <button
           type="button"
           onClick={() => selectMode('espresso')}
-          className={`py-3 text-sm font-bold rounded transition cursor-pointer ${
-            !isDrip ? 'bn-btn-accent' : 'bn-pill'
-          }`}
+          className={`py-3 text-sm font-bold ${!isDrip ? 'bn-btn-accent' : 'bn-pill'}`}
         >
           에스프레소
         </button>
@@ -431,10 +450,12 @@ export const BrewTab: React.FC = () => {
                       key={pm.id}
                       type="button"
                       onClick={() => selectPourMethod(pm.id)}
-                      className={`bn-pill px-3.5 py-2.5 text-left ${active ? 'active' : ''}`}
+                      className={`bn-pill !justify-start px-3.5 py-2.5 text-left ${active ? 'active' : ''}`}
                     >
-                      <div className="text-sm font-bold">{pm.name}</div>
-                      <div className={`text-xs mt-0.5 ${active ? 'opacity-90' : 'text-[#8e8e98]'}`}>{pm.desc}</div>
+                      <div className="w-full">
+                        <div className="text-sm font-bold">{pm.name}</div>
+                        <div className={`text-xs mt-0.5 ${active ? 'opacity-85' : 'text-[#8e8e98]'}`}>{pm.desc}</div>
+                      </div>
                     </button>
                   );
                 })}
@@ -476,9 +497,8 @@ export const BrewTab: React.FC = () => {
                     onClick={() => selectMachine(m.id)}
                     className="text-left p-3.5 rounded transition cursor-pointer"
                     style={{
-                      background: active ? '#1b1b22' : '#0f0f12',
-                      border: '1px solid rgba(255,255,255,0.06)',
-                      borderBottom: active ? '2px solid var(--bn-accent)' : '1px solid rgba(255,255,255,0.06)'
+                      background: active ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)',
+                      border: active ? '1px solid var(--bn-accent)' : '1px solid var(--bn-border)'
                     }}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -511,15 +531,15 @@ export const BrewTab: React.FC = () => {
           )}
 
           {activeMachine.warmupNote && (
-            <div className="text-xs text-[#b0b0ba] bg-[#0f0f12] px-3 py-2 rounded leading-relaxed">
-              💡 {activeMachine.warmupNote}
+            <div className="bn-subcard text-xs text-[#b0b0ba] px-3 py-2 leading-relaxed">
+              안내 · {activeMachine.warmupNote}
             </div>
           )}
         </div>
       )}
 
       {/* Grinder + Proposal B Precision Ruler Gauge */}
-      <div className="pt-3.5 border-t border-white/[0.06] space-y-3">
+      <div className="pt-3.5 border-t space-y-3" style={{ borderColor: 'var(--bn-border)' }}>
         <div className="flex items-center justify-between">
           <span className="text-xs text-[#9a9aa6] font-semibold">그라인더 &amp; 정밀 분쇄도</span>
           <button
@@ -551,20 +571,23 @@ export const BrewTab: React.FC = () => {
                 onClick={() => selectGrinder(g.id)}
                 className={`bn-pill px-3 py-2 text-sm ${activeGrinder.id === g.id ? 'active' : ''}`}
               >
-                {g.type === 'manual' ? '✋ ' : '⚡ '}
-                {g.name}
+                {g.type === 'manual' ? <IconHand size={13} /> : <IconZap size={13} />}
+                <span>{g.name}</span>
               </button>
             ))}
           </div>
         )}
 
-        {/* Proposal B Precision Ruler Scale */}
+        {/* Precision Ruler Scale */}
         <div className="bn-subcard p-3.5 space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-sm font-bold text-[#f5f5f3]">{grindSpec.label}</span>
-                <span className="text-xs px-2 py-0.5 rounded-[2px] bg-white/[0.07] text-[#b4b4be] tabular">
+                <span
+                  className="text-xs px-2 py-0.5 rounded-[2px] border tabular text-[#b4b4be]"
+                  style={{ borderColor: 'var(--bn-border)' }}
+                >
                   {grindSpec.micron}
                 </span>
               </div>
@@ -584,7 +607,10 @@ export const BrewTab: React.FC = () => {
           </div>
 
           <div className="space-y-1.5">
-            <div className="relative h-7 bg-[#141417] border border-white/[0.08] rounded-[2px] overflow-hidden bn-scale-ticks">
+            <div
+              className="relative h-7 rounded-[2px] overflow-hidden bn-scale-ticks border"
+              style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
+            >
               <div
                 className="absolute top-0 bottom-0"
                 style={{
@@ -601,7 +627,7 @@ export const BrewTab: React.FC = () => {
                 title={`권장 시작값 ${formatGrinderVal(activeGrinder, grindSpec.start)}`}
               />
               <div
-                className="absolute top-0 bottom-0 w-[3.5px] -translate-x-1/2 transition-all"
+                className="absolute top-0 bottom-0 w-[3px] -translate-x-1/2 transition-all"
                 style={{
                   left: `${curPct}%`,
                   background: inZone ? 'var(--bn-accent)' : 'var(--bn-warn)'
@@ -643,7 +669,10 @@ export const BrewTab: React.FC = () => {
           </div>
 
           {activeGrinder.rpm != null && (
-            <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-white/[0.06]">
+            <div
+              className="flex items-center justify-between gap-2 pt-2.5 border-t"
+              style={{ borderColor: 'var(--bn-border)' }}
+            >
               <span className="text-xs text-[#9a9aa6] font-medium">가변 RPM</span>
               <div className="flex items-center gap-1.5">
                 {[800, 900, 1100, 1400].map((rpm) => (
@@ -661,8 +690,11 @@ export const BrewTab: React.FC = () => {
           )}
 
           {grindSpec.basketTip && (
-            <div className="text-xs text-[#d97b48] bg-[#d97b48]/10 px-3 py-2 rounded">
-              ⚙ {grindSpec.basketTip}
+            <div
+              className="text-xs px-3 py-2 rounded border"
+              style={{ color: 'var(--bn-warn)', borderColor: 'rgba(217, 131, 78, 0.35)', background: 'var(--bn-warn-soft)' }}
+            >
+              보정 · {grindSpec.basketTip}
             </div>
           )}
         </div>
@@ -675,12 +707,7 @@ export const BrewTab: React.FC = () => {
     <section className="bn-card p-4 sm:p-5 space-y-4">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span
-            className="text-xs font-bold px-2 py-0.5 rounded-[2px] tabular shrink-0"
-            style={{ background: 'var(--bn-accent)', color: 'var(--bn-accent-fg)' }}
-          >
-            03
-          </span>
+          <StepNumBadge num="03" />
           <h2 className="text-lg font-bold text-[#f5f5f3] whitespace-nowrap truncate">레시피 · 비율</h2>
         </div>
 
@@ -691,7 +718,8 @@ export const BrewTab: React.FC = () => {
               onClick={() => setModal({ type: 'espressoManage' })}
               className="bn-btn-ghost px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap"
             >
-              ↕ 순서·표시
+              <IconArrowUpDown size={13} />
+              <span>순서·표시</span>
             </button>
           )}
           <button
@@ -760,17 +788,16 @@ export const BrewTab: React.FC = () => {
                 onClick={() => selectRecipe(rec.id)}
                 className="text-left p-3.5 rounded transition cursor-pointer"
                 style={{
-                  background: active ? '#1b1b22' : '#0f0f12',
-                  border: '1px solid rgba(255,255,255,0.06)',
-                  borderBottom: active ? '2px solid var(--bn-accent)' : '1px solid rgba(255,255,255,0.06)'
+                  background: active ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)',
+                  border: active ? '1px solid var(--bn-accent)' : '1px solid var(--bn-border)'
                 }}
               >
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <span
-                    className="text-xs font-semibold px-2 py-0.5 rounded-[2px]"
+                    className="text-xs font-semibold px-2 py-0.5 rounded-[2px] border"
                     style={{
-                      background: active ? 'var(--bn-accent-soft)' : 'rgba(255,255,255,0.07)',
-                      color: active ? 'var(--bn-accent)' : '#a6a6b2'
+                      borderColor: active ? 'var(--bn-accent-border)' : 'var(--bn-border)',
+                      color: active ? 'var(--bn-accent)' : 'var(--bn-muted)'
                     }}
                   >
                     {badgeText}
@@ -800,7 +827,8 @@ export const BrewTab: React.FC = () => {
               onClick={() => setModal({ type: 'pourGuide', recipeId: activeRecipe.id })}
               className="bn-btn-ghost px-2.5 py-1.5 text-xs font-semibold"
             >
-              📐 도해
+              <IconCompass size={13} />
+              <span>도해</span>
             </button>
             {activeRecipe.guideUrl && (
               <a
@@ -809,7 +837,8 @@ export const BrewTab: React.FC = () => {
                 rel="noopener noreferrer"
                 className="bn-btn-ghost px-2.5 py-1.5 text-xs no-underline"
               >
-                ↗ 설명
+                <IconExternalLink size={12} />
+                <span>설명</span>
               </a>
             )}
           </div>
@@ -824,14 +853,16 @@ export const BrewTab: React.FC = () => {
                 onClick={() => toggleIced(false)}
                 className={`bn-pill px-3 py-1.5 text-xs ${!s.isIced ? 'active' : ''}`}
               >
-                🔥 HOT
+                <IconFlame size={13} />
+                <span>HOT</span>
               </button>
               <button
                 type="button"
                 onClick={() => toggleIced(true)}
                 className={`bn-pill px-3 py-1.5 text-xs ${s.isIced ? 'active' : ''}`}
               >
-                🧊 ICE 급랭
+                <IconSnowflake size={13} />
+                <span>ICE 급랭</span>
               </button>
             </div>
           </div>
@@ -839,7 +870,10 @@ export const BrewTab: React.FC = () => {
 
         {/* 3 Big Steppers */}
         <div className="grid grid-cols-3 gap-2">
-          <div className="bg-[#141417] p-2.5 rounded border border-white/[0.06] text-center space-y-1.5">
+          <div
+            className="p-2.5 rounded border text-center space-y-1.5"
+            style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
+          >
             <div className="text-xs text-[#9a9aa6]">원두 도징{hasSavedDose ? ' · 기본' : ''}</div>
             <div className="flex items-center justify-between">
               <button type="button" onClick={() => adjustDose(-1)} className="bn-btn-ghost w-8 h-8 text-sm font-bold">
@@ -852,7 +886,10 @@ export const BrewTab: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-[#141417] p-2.5 rounded border border-white/[0.06] text-center space-y-1.5">
+          <div
+            className="p-2.5 rounded border text-center space-y-1.5"
+            style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
+          >
             <div className="text-xs text-[#9a9aa6]">추출 비율</div>
             <div className="flex items-center justify-between">
               <button type="button" onClick={() => adjustRatio(-1)} className="bn-btn-ghost w-8 h-8 text-sm font-bold">
@@ -865,7 +902,10 @@ export const BrewTab: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-[#141417] p-2.5 rounded border border-white/[0.06] text-center space-y-1.5">
+          <div
+            className="p-2.5 rounded border text-center space-y-1.5"
+            style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
+          >
             <div className="text-xs text-[#9a9aa6]">추출 수온</div>
             <div className="flex items-center justify-between">
               <button type="button" onClick={() => adjustTemp(-1)} className="bn-btn-ghost w-8 h-8 text-sm font-bold">
@@ -880,7 +920,10 @@ export const BrewTab: React.FC = () => {
         </div>
 
         {/* Target Water / Yield & Appropriate Bypass */}
-        <div className="bg-[#141417] px-3.5 py-3 rounded border border-white/[0.06] space-y-2 text-sm">
+        <div
+          className="px-3.5 py-3 rounded border space-y-2 text-sm"
+          style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
+        >
           {isDrip ? (
             <>
               <div className="flex items-center justify-between">
@@ -907,7 +950,10 @@ export const BrewTab: React.FC = () => {
                 </span>
               </div>
               {bypassMl > 0 && (
-                <div className="flex items-center justify-between text-xs pt-2 border-t border-white/[0.06] gap-2">
+                <div
+                  className="flex items-center justify-between text-xs pt-2 border-t gap-2"
+                  style={{ borderColor: 'var(--bn-border)' }}
+                >
                   <span className="text-[#9a9aa6] shrink-0">
                     {activeRecipe.waterOrder === 'milk_after' ? '권장 스팀 밀크' : '적정 가수량'}
                   </span>
@@ -937,7 +983,10 @@ export const BrewTab: React.FC = () => {
             {s.showEyCalc ? '▼ EY% 수율 계산기 접기' : '▶ EY% 추출 수율 계산기 (TDS 입력)'}
           </button>
           {s.showEyCalc && (
-            <div className="mt-2 flex items-center justify-between gap-2 bg-[#141417] px-3 py-2.5 rounded border border-white/[0.06]">
+            <div
+              className="mt-2 flex items-center justify-between gap-2 px-3 py-2.5 rounded border"
+              style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
+            >
               <div className="flex items-center gap-2">
                 <span className="text-xs text-[#9a9aa6]">TDS (%)</span>
                 <input
@@ -965,7 +1014,6 @@ export const BrewTab: React.FC = () => {
   // --- STEP 04: TIMER & TASTING ---
   const step4Card = <TimerPanel />;
 
-  // Summary line for quick orientation across steps
   const summaryPill = [
     activeBean?.name || '원두',
     isDrip
@@ -976,7 +1024,7 @@ export const BrewTab: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Top 4-Step Progress Bar (Interactive: 1-step folded / 2-step spread unfolded) */}
+      {/* Top 4-Step Progress Bar (Minimal Line Style) */}
       <div className="bn-card p-3 space-y-2">
         <div className="grid grid-cols-4 gap-1.5">
           {STEP_META.map((item) => {
@@ -991,10 +1039,11 @@ export const BrewTab: React.FC = () => {
                 key={item.id}
                 type="button"
                 onClick={() => goStep(item.id)}
-                className="px-2 py-2.5 rounded text-center transition cursor-pointer"
+                className="px-2 py-2.5 rounded text-center transition cursor-pointer border"
                 style={{
-                  background: isActive ? 'var(--bn-accent)' : isPast ? 'var(--bn-accent-soft)' : '#1b1b20',
-                  color: isActive ? 'var(--bn-accent-fg)' : isPast ? '#f5f5f3' : '#9a9aa6'
+                  borderColor: isActive ? 'var(--bn-accent)' : 'var(--bn-border)',
+                  background: isActive ? 'var(--bn-accent-soft)' : 'transparent',
+                  color: isActive ? 'var(--bn-accent)' : isPast ? 'var(--bn-ink)' : 'var(--bn-muted)'
                 }}
               >
                 <div className="text-xs font-bold tabular leading-none">{item.num}</div>
@@ -1016,7 +1065,7 @@ export const BrewTab: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Step Area: Folded = 1 step / Unfolded = 2 steps side-by-side */}
+      {/* Main Step Area */}
       <div className="bn-step-spread">
         {isUnfolded ? (
           spread === 1 ? (

@@ -43,12 +43,13 @@ const AppShell: React.FC = () => {
   }, [setModal]);
 
   const customStyle: React.CSSProperties | undefined =
-    state.accent === 'custom'
+    !state.campingMode && state.accent === 'custom'
       ? (() => {
           const t = computeCustomAccentTokens(state.customAccentHex);
           return {
             '--bn-accent': t.hex,
             '--bn-accent-soft': t.soft,
+            '--bn-accent-soft-hover': t.soft,
             '--bn-accent-border': t.border,
             '--bn-accent-fg': t.fg
           } as React.CSSProperties;
@@ -63,7 +64,13 @@ const AppShell: React.FC = () => {
     .join(' ');
 
   return (
-    <div id="app-shell" className={shellClasses} data-accent={state.accent} style={customStyle}>
+    <div
+      id="app-shell"
+      className={shellClasses}
+      data-accent={state.accent}
+      data-camping={state.campingMode ? 'true' : 'false'}
+      style={customStyle}
+    >
       <FoldPreviewBar />
       <div className="bn-hinge-guide" aria-hidden="true" />
 

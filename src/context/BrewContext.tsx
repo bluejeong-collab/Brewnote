@@ -465,7 +465,11 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         d.campingMode = !d.campingMode;
         if (d.campingMode) syncSessionToActiveGearMut(d);
       });
-      showToast(!state.campingMode ? '⛺ 캠핑 모드 ON · 캠핑 장비만 표시합니다' : '🏠 홈 모드 · 전체 장비를 표시합니다');
+      showToast(
+        !state.campingMode
+          ? '캠핑 모드 ON · 자연 녹색 테마 및 캠핑 장비만 표시합니다'
+          : '캠핑 모드 OFF · 기본 테마 및 전체 장비를 표시합니다'
+      );
     },
 
     selectBean: (beanId) => {

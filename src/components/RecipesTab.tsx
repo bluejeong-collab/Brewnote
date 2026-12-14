@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useBrew } from '../context/BrewContext';
 import { DRIPPERS, DRIP_TIERS, ESP_TIERS } from '../data/equipment';
 import { fmtTime } from '../utils/brewCalc';
+import { IconArrowUpDown, IconCompass, IconExternalLink } from './Icons';
 import type { BrewMode, DripTierId, EspTierId } from '../types';
 
 const DRIP_TIER_NAME: Record<string, string> = {
@@ -56,7 +57,8 @@ export const RecipesTab: React.FC = () => {
                 onClick={() => setModal({ type: 'espressoManage' })}
                 className="bn-btn-ghost px-3 py-2 text-xs font-semibold"
               >
-                ↕ 순서 · 표시
+                <IconArrowUpDown size={13} />
+                <span>순서 · 표시</span>
               </button>
             )}
             <button
@@ -73,14 +75,14 @@ export const RecipesTab: React.FC = () => {
           <button
             type="button"
             onClick={() => setCat('drip')}
-            className={`py-2.5 text-sm font-bold rounded cursor-pointer ${cat === 'drip' ? 'bn-btn-accent' : 'bn-pill'}`}
+            className={`py-2.5 text-sm font-bold ${cat === 'drip' ? 'bn-btn-accent' : 'bn-pill'}`}
           >
             핸드드립
           </button>
           <button
             type="button"
             onClick={() => setCat('espresso')}
-            className={`py-2.5 text-sm font-bold rounded cursor-pointer ${cat === 'espresso' ? 'bn-btn-accent' : 'bn-pill'}`}
+            className={`py-2.5 text-sm font-bold ${cat === 'espresso' ? 'bn-btn-accent' : 'bn-pill'}`}
           >
             에스프레소
           </button>
@@ -164,12 +166,19 @@ export const RecipesTab: React.FC = () => {
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span
-                      className="text-xs font-semibold px-2 py-0.5 rounded-[2px]"
-                      style={{ background: 'var(--bn-accent-soft)', color: 'var(--bn-accent)' }}
+                      className="text-xs font-semibold px-2 py-0.5 rounded-[2px] border"
+                      style={{
+                        borderColor: 'var(--bn-accent-border)',
+                        background: 'var(--bn-accent-soft)',
+                        color: 'var(--bn-accent)'
+                      }}
                     >
                       {tag}
                     </span>
-                    <span className="text-xs px-2 py-0.5 rounded-[2px] bg-white/[0.07] text-[#b4b4be]">
+                    <span
+                      className="text-xs px-2 py-0.5 rounded-[2px] border text-[#b4b4be]"
+                      style={{ borderColor: 'var(--bn-border)' }}
+                    >
                       {isDrip
                         ? rec.pourMethod === 'simpledrip'
                           ? 'SimpleDrip 공용'
@@ -177,7 +186,10 @@ export const RecipesTab: React.FC = () => {
                         : rec.pressureNote || '9 bar'}
                     </span>
                     {rec.hidden && (
-                      <span className="text-xs px-2 py-0.5 rounded-[2px] bg-white/[0.08] text-[#9a9aa6]">
+                      <span
+                        className="text-xs px-2 py-0.5 rounded-[2px] border text-[#9a9aa6]"
+                        style={{ borderColor: 'var(--bn-border)' }}
+                      >
                         목록 숨김
                       </span>
                     )}
@@ -195,14 +207,18 @@ export const RecipesTab: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-3 border-t border-white/[0.06]">
+              <div
+                className="flex items-center justify-between gap-2 pt-3 border-t"
+                style={{ borderColor: 'var(--bn-border)' }}
+              >
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setModal({ type: 'pourGuide', recipeId: rec.id })}
                     className="bn-btn-ghost px-3 py-1.5 text-xs"
                   >
-                    📐 도해
+                    <IconCompass size={13} />
+                    <span>도해</span>
                   </button>
                   {rec.guideUrl && (
                     <a
@@ -211,7 +227,8 @@ export const RecipesTab: React.FC = () => {
                       rel="noopener noreferrer"
                       className="bn-btn-ghost px-3 py-1.5 text-xs no-underline"
                     >
-                      ↗ 설명
+                      <IconExternalLink size={12} />
+                      <span>설명</span>
                     </a>
                   )}
                   {!isDrip && (
@@ -220,7 +237,7 @@ export const RecipesTab: React.FC = () => {
                       onClick={() => toggleEspressoRecipeVisible(rec.id)}
                       className="bn-btn-ghost px-3 py-1.5 text-xs"
                     >
-                      {rec.hidden ? '👁 표시' : '숨김'}
+                      {rec.hidden ? '표시' : '숨김'}
                     </button>
                   )}
                 </div>

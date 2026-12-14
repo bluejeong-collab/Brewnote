@@ -1,6 +1,7 @@
 import React from 'react';
 import { useBrew } from '../context/BrewContext';
 import { computeDripSchedule, fmtNum, fmtTime, formatGrinderVal } from '../utils/brewCalc';
+import { IconBell, IconBellOff, IconCheck, IconDroplet, IconPause, IconPlay, IconReset } from './Icons';
 import { TastingCard } from './TastingCard';
 
 export const TimerPanel: React.FC = () => {
@@ -60,8 +61,12 @@ export const TimerPanel: React.FC = () => {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span
-                className="text-xs font-bold px-2 py-0.5 rounded-[2px] tabular"
-                style={{ background: 'var(--bn-accent)', color: 'var(--bn-accent-fg)' }}
+                className="text-xs font-bold px-2 py-0.5 rounded-[2px] tabular border"
+                style={{
+                  borderColor: 'var(--bn-accent)',
+                  background: 'var(--bn-accent-soft)',
+                  color: 'var(--bn-accent)'
+                }}
               >
                 04
               </span>
@@ -81,7 +86,8 @@ export const TimerPanel: React.FC = () => {
             title={state.soundOn ? '단계 알림음 켜짐' : '단계 알림음 꺼짐'}
             className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold shrink-0"
           >
-            {state.soundOn ? '🔔 ON' : '🔕 OFF'}
+            {state.soundOn ? <IconBell size={14} /> : <IconBellOff size={14} />}
+            <span>{state.soundOn ? 'ON' : 'OFF'}</span>
           </button>
         </div>
 
@@ -95,7 +101,7 @@ export const TimerPanel: React.FC = () => {
                 r={R}
                 fill="none"
                 stroke="rgba(255,255,255,0.08)"
-                strokeWidth="9"
+                strokeWidth="8"
               />
               <circle
                 cx="100"
@@ -103,7 +109,7 @@ export const TimerPanel: React.FC = () => {
                 r={R}
                 fill="none"
                 stroke="var(--bn-accent)"
-                strokeWidth="9"
+                strokeWidth="8"
                 strokeLinecap="butt"
                 strokeDasharray={CIRC}
                 strokeDashoffset={dashOffset}
@@ -137,20 +143,20 @@ export const TimerPanel: React.FC = () => {
                 return (
                   <div
                     key={idx}
-                    className="h-2 rounded-[1px] transition-colors"
+                    className="h-1.5 rounded-[1px] transition-colors"
                     style={{
                       background: isFilled
                         ? 'var(--bn-accent)'
                         : isHead
                           ? 'var(--bn-accent-border)'
-                          : 'rgba(255,255,255,0.08)'
+                          : 'rgba(255,255,255,0.09)'
                     }}
                   />
                 );
               })}
             </div>
 
-            {/* Stage Chips */}
+            {/* Stage Chips (Minimal Outline Style) */}
             {isDrip && sched && sched.steps.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {sched.steps.map((st, idx) => {
@@ -159,11 +165,12 @@ export const TimerPanel: React.FC = () => {
                   return (
                     <div
                       key={idx}
-                      className="px-2.5 py-1 text-xs tabular rounded-[2px] flex items-center gap-1"
+                      className="px-2.5 py-1 text-xs tabular rounded-[2px] flex items-center gap-1 border"
                       style={{
-                        background: isCur ? 'var(--bn-accent)' : isDone ? 'var(--bn-accent-soft)' : '#1b1b20',
-                        color: isCur ? 'var(--bn-accent-fg)' : isDone ? '#f5f5f3' : '#9a9aa6',
-                        fontWeight: isCur ? 700 : 500
+                        borderColor: isCur ? 'var(--bn-accent)' : 'var(--bn-border)',
+                        background: isCur ? 'var(--bn-accent-soft)' : 'transparent',
+                        color: isCur ? 'var(--bn-accent)' : isDone ? '#f5f5f3' : 'var(--bn-muted)',
+                        fontWeight: isCur ? 600 : 400
                       }}
                     >
                       <span>S{idx + 1}</span>
@@ -182,16 +189,17 @@ export const TimerPanel: React.FC = () => {
                   return (
                     <div
                       key={idx}
-                      className="px-2.5 py-1 text-xs tabular rounded-[2px] flex items-center gap-1"
+                      className="px-2.5 py-1 text-xs tabular rounded-[2px] flex items-center gap-1 border"
                       style={{
-                        background: isCur ? 'var(--bn-accent)' : isDone ? 'var(--bn-accent-soft)' : '#1b1b20',
-                        color: isCur ? 'var(--bn-accent-fg)' : isDone ? '#f5f5f3' : '#9a9aa6',
-                        fontWeight: isCur ? 700 : 500
+                        borderColor: isCur ? 'var(--bn-accent)' : 'var(--bn-border)',
+                        background: isCur ? 'var(--bn-accent-soft)' : 'transparent',
+                        color: isCur ? 'var(--bn-accent)' : isDone ? '#f5f5f3' : 'var(--bn-muted)',
+                        fontWeight: isCur ? 600 : 400
                       }}
                     >
                       <span>P{idx + 1}</span>
                       <span>{p.label}</span>
-                      <span className="opacity-80">({p.pressure})</span>
+                      <span className="opacity-75">({p.pressure})</span>
                     </div>
                   );
                 })}
@@ -254,14 +262,15 @@ export const TimerPanel: React.FC = () => {
           </div>
         )}
 
-        {/* Big Controls */}
+        {/* Line Controls */}
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={startOrPauseTimer}
             className="bn-btn-accent flex-1 py-3.5 text-base font-bold"
           >
-            {s.timerRunning ? '⏸ 일시정지' : s.elapsedSec > 0 ? '▶ 계속하기' : '▶ 추출 시작'}
+            {s.timerRunning ? <IconPause size={16} /> : <IconPlay size={16} />}
+            <span>{s.timerRunning ? '일시정지' : s.elapsedSec > 0 ? '계속하기' : '추출 시작'}</span>
           </button>
 
           {!isDrip && s.timerRunning && (
@@ -271,7 +280,8 @@ export const TimerPanel: React.FC = () => {
               className="bn-btn-ghost px-3.5 py-3.5 text-sm font-semibold shrink-0"
               title="첫 방울이 떨어진 시점을 기록합니다"
             >
-              💧 PI
+              <IconDroplet size={15} />
+              <span>PI</span>
             </button>
           )}
 
@@ -280,16 +290,18 @@ export const TimerPanel: React.FC = () => {
             onClick={finishBrew}
             className="bn-btn-ghost px-4 py-3.5 text-sm font-semibold shrink-0"
           >
-            ✓ 완료
+            <IconCheck size={15} />
+            <span>완료</span>
           </button>
 
           <button
             type="button"
             onClick={resetTimer}
-            className="bn-btn-ghost px-3.5 py-3.5 text-sm text-[#9a9aa6] shrink-0"
+            className="bn-btn-ghost px-3.5 py-3.5 text-sm shrink-0"
             title="타이머 초기화"
+            aria-label="타이머 초기화"
           >
-            ↺
+            <IconReset size={15} />
           </button>
         </div>
 
@@ -331,7 +343,7 @@ export const TimerPanel: React.FC = () => {
 
         {/* Full Step Timeline */}
         {isDrip && sched && sched.steps.length > 0 && (
-          <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+          <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--bn-border)' }}>
             <div className="text-xs font-semibold text-[#9a9aa6] uppercase tracking-wider">전체 푸어 타임라인</div>
             <div className="space-y-1.5">
               {sched.steps.map((st, idx) => {
@@ -342,12 +354,12 @@ export const TimerPanel: React.FC = () => {
                     key={idx}
                     className="flex items-center justify-between gap-2 px-3 py-2.5 rounded text-sm transition"
                     style={{
-                      background: isCur ? 'var(--bn-accent-soft)' : '#0f0f12',
+                      background: isCur ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)',
                       borderLeft: isCur
-                        ? '3px solid var(--bn-accent)'
+                        ? '2px solid var(--bn-accent)'
                         : isDone
-                          ? '3px solid var(--bn-sage)'
-                          : '3px solid transparent'
+                          ? '2px solid var(--bn-sage)'
+                          : '2px solid transparent'
                     }}
                   >
                     <div className="min-w-0">
