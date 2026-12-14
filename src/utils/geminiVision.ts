@@ -1,7 +1,9 @@
 import type { ParsedBeanInfo } from './beanParser';
 
 const GEMINI_KEY_STORAGE = 'brewnote_gemini_api_key_v1';
-const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+const FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.0-flash', 'gemini-2.5-flash', 'gemini-flash-latest'];
+
+let cachedDiscoveredModels: { keyHash: string; models: string[] } | null = null;
 
 export function getSavedGeminiApiKey(): string {
   try {
@@ -14,6 +16,7 @@ export function getSavedGeminiApiKey(): string {
 export function saveGeminiApiKey(key: string): void {
   try {
     const clean = key.trim();
+    cachedDiscoveredModels = null;
     if (!clean) {
       localStorage.removeItem(GEMINI_KEY_STORAGE);
     } else {
@@ -21,6 +24,69 @@ export function saveGeminiApiKey(key: string): void {
     }
   } catch {
     // Ignore storage quota errors
+  }
+}
+
+function scoreGeminiModel(modelId: string): number {
+  const id = modelId.toLowerCase();
+  if (
+    !id.startsWith('gemini-') ||
+    /embedding|imagen|veo|tts|audio|live|aqa|bison|gecko|learnlm|robotics|computer-use|nano|gemma/.test(id)
+  ) {
+    return -1;
+  }
+  // Parse major.minor version (e.g. gemini-3.8-flash -> 3.8)
+  const verMatch = id.match(/^gemini-(\d+(?:\.\d+)?)/);
+  const ver = verMatch ? parseFloat(verMatch[1]) : id.includes('latest') ? 99 : 1;
+  let score = ver * 100;
+  if (id.includes('flash') && !id.includes('lite')) score += 50;
+  else if (id.includes('flash-lite')) score += 35;
+  else if (id.includes('pro')) score += 20;
+  if (id.includes('exp') || id.includes('preview') || id.includes('thinking')) score -= 8;
+  // Penalize dated snapshot variants slightly vs clean alias
+  if (/-\d{3,}$/.test(id)) score -= 5;
+  return score;
+}
+
+async function discoverCandidateModels(cleanKey: string): Promise<{ models: string[]; authError?: string }> {
+  const keyHash = cleanKey.slice(0, 8) + ':' + cleanKey.slice(-4);
+  if (cachedDiscoveredModels && cachedDiscoveredModels.keyHash === keyHash && cachedDiscoveredModels.models.length > 0) {
+    return { models: cachedDiscoveredModels.models };
+  }
+
+  try {
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(cleanKey)}`,
+      { signal: AbortSignal.timeout(10000) }
+    );
+    if (!resp.ok) {
+      const errJson = await resp.json().catch(() => null);
+      const msg = errJson?.error?.message || `HTTP ${resp.status}`;
+      if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
+        return { models: [], authError: msg };
+      }
+      return { models: FALLBACK_MODELS };
+    }
+    const json = await resp.json();
+    const list: Array<{ name?: string; supportedGenerationMethods?: string[] }> = Array.isArray(json?.models)
+      ? json.models
+      : [];
+
+    const ranked = list
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => String(m.name || '').replace(/^models\//, ''))
+      .map((id) => ({ id, score: scoreGeminiModel(id) }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map((x) => x.id);
+
+    const merged = Array.from(new Set([...ranked, ...FALLBACK_MODELS]));
+    if (ranked.length > 0) {
+      cachedDiscoveredModels = { keyHash, models: merged };
+    }
+    return { models: merged };
+  } catch {
+    return { models: FALLBACK_MODELS };
   }
 }
 
@@ -92,22 +158,38 @@ export async function testGeminiApiKey(apiKey: string): Promise<{ ok: boolean; m
   const cleanKey = apiKey.trim();
   if (!cleanKey) return { ok: false, error: 'API 키를 입력해 주세요.' };
 
-  for (const model of GEMINI_MODELS) {
+  const { models, authError } = await discoverCandidateModels(cleanKey);
+  if (authError) {
+    return { ok: false, error: authError };
+  }
+  if (models.length === 0) {
+    return { ok: false, error: '사용 가능한 Gemini 모델을 찾지 못했습니다.' };
+  }
+
+  // Verify the top discovered model accepts generateContent
+  for (const model of models.slice(0, 4)) {
     try {
       const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}?key=${encodeURIComponent(cleanKey)}`,
-        { signal: AbortSignal.timeout(8000) }
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: 'ping' }] }],
+            generationConfig: { maxOutputTokens: 4 }
+          }),
+          signal: AbortSignal.timeout(10000)
+        }
       );
       if (resp.ok) {
         return { ok: true, model };
       }
-      if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
-        const errJson = await resp.json().catch(() => null);
-        return {
-          ok: false,
-          error: errJson?.error?.message || `API 키 인증 실패 (HTTP ${resp.status})`
-        };
+      const errJson = await resp.json().catch(() => null);
+      const msg = String(errJson?.error?.message || `HTTP ${resp.status}`);
+      if (resp.status === 404 || /no longer available|not found|deprecated/i.test(msg)) {
+        continue;
       }
+      return { ok: false, error: msg };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : '네트워크 오류' };
     }
@@ -132,6 +214,11 @@ export async function analyzeBeanImagesWithGemini(
   }
   if (!files || files.length === 0) {
     throw new Error('분석할 이미지를 1장 이상 선택해 주세요.');
+  }
+
+  const { models, authError } = await discoverCandidateModels(cleanKey);
+  if (authError) {
+    throw new Error(`Gemini API 인증 오류: ${authError}`);
   }
 
   const targetFiles = files.slice(0, 4);
@@ -195,9 +282,9 @@ export async function analyzeBeanImagesWithGemini(
 
   let lastError = 'Gemini API 호출에 실패했습니다.';
 
-  for (const model of GEMINI_MODELS) {
+  for (const model of models.slice(0, 6)) {
     const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -208,9 +295,12 @@ export async function analyzeBeanImagesWithGemini(
 
     if (!resp.ok) {
       const errJson = await resp.json().catch(() => null);
-      const msg = errJson?.error?.message || `HTTP ${resp.status}`;
+      const msg = String(errJson?.error?.message || `HTTP ${resp.status}`);
       lastError = msg;
-      if (resp.status === 404) continue; // Try fallback model
+      // Automatically skip retired/unavailable models and try the next candidate
+      if (resp.status === 404 || /no longer available|not found|deprecated|not supported/i.test(msg)) {
+        continue;
+      }
       throw new Error(`Gemini API 오류: ${msg}`);
     }
 
@@ -266,5 +356,5 @@ export async function analyzeBeanImagesWithGemini(
     };
   }
 
-  throw new Error(lastError);
+  throw new Error(`Gemini API 오류: ${lastError}`);
 }
