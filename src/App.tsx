@@ -17,11 +17,30 @@ const FONT_ROOT_PX: Record<'normal' | 'large' | 'xlarge', string> = {
 };
 
 const AppShell: React.FC = () => {
-  const { state, toast } = useBrew();
+  const { state, toast, setModal } = useBrew();
 
   useEffect(() => {
     document.documentElement.style.fontSize = FONT_ROOT_PX[state.fontSize] || '16.5px';
   }, [state.fontSize]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const shareTitle = params.get('share_title') || '';
+    const shareText = params.get('share_text') || '';
+    const shareUrl = params.get('share_url') || '';
+    if (shareTitle || shareText || shareUrl) {
+      const extractedUrl =
+        shareUrl || (shareText.match(/https?:\/\/[^\s]+/i) || [])[0] || '';
+      setModal({
+        type: 'addBean',
+        initialUrl: extractedUrl,
+        initialTitle: shareTitle,
+        initialText: shareText
+      });
+      const cleanUrl = window.location.pathname + window.location.hash;
+      window.history.replaceState({}, '', cleanUrl);
+    }
+  }, [setModal]);
 
   const customStyle: React.CSSProperties | undefined =
     state.accent === 'custom'

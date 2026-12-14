@@ -52,6 +52,7 @@ const ROASTERY_DOMAIN_MAP: Array<[string, string]> = [
   ['coffeegrap', '커피그래피티'],
   ['coffeemontage', '커피몽타주'],
   ['milo', '마일로커피'],
+  ['connectscoffee.com', '커넥츠커피'],
   ['roasting', '로스터스']
 ];
 
@@ -571,12 +572,16 @@ function parseHtmlDocument(normUrl: string, htmlText: string): ParsedBeanInfo | 
 
 function isBlockedOrErrorPage(title: string, desc: string, body: string): boolean {
   const t = String(title || '').trim();
-  const sample = `${t}\n${desc || ''}\n${String(body || '').slice(0, 600)}`;
-  if (/^(cafe24|access denied|just a moment|attention required|403 forbidden|404 not found|file or directory not found|robot or human|error|보안\s*확인|에러\s*페이지)\.?$/i.test(t)) {
+  const sample = `${t}\n${desc || ''}\n${String(body || '').slice(0, 800)}`;
+  if (
+    /^(cafe24|access denied|just a moment|attention required|403 forbidden|404 not found|file or directory not found|robot or human|error|접근\s*제한|접속\s*제한|보안\s*확인|에러\s*페이지|sign in - naver|네이버\s*로그인|로그인)\.?$/i.test(
+      t
+    )
+  ) {
     return true;
   }
   if (
-    /please check your access|redirected to the original page|verify you are human|checking your browser|enable javascript and cookies|자동입력\s*방지|비정상적인\s*접근|404\s*-\s*file or directory not found|페이지를\s*찾을\s*수\s*없습니다/i.test(
+    /please check your access|redirected to the original page|access is restricted|접속할\s*수\s*없어요|접근이\s*제한되었어요|verify you are human|checking your browser|enable javascript and cookies|자동입력\s*방지|비정상적인\s*접근|404\s*-\s*file or directory not found|페이지를\s*찾을\s*수\s*없습니다|에러페이지\s*-\s*시스템오류|target url returned error 40[134]/i.test(
       sample
     )
   ) {
@@ -603,10 +608,17 @@ export async function tryFetchBeanMetadata(url: string): Promise<BeanFetchResult
     if (resp.ok) {
       const json = await resp.json();
       const data = json?.data;
+      const httpStatus = Number(data?.httpStatus || 200);
+      const warning = String(data?.warning || '');
       const title = String(data?.title || '').trim();
       const description = String(data?.description || '').trim();
       const content = String(data?.content || '').trim();
-      if (!isBlockedOrErrorPage(title, description, content) && (title || description || content.length > 80)) {
+      if (
+        httpStatus < 400 &&
+        !/error 40[134]|error 5\d\d/i.test(warning) &&
+        !isBlockedOrErrorPage(title, description, content) &&
+        (title || description || content.length > 80)
+      ) {
         const parsed = parseBeanFromPageData({
           url: normUrl,
           pageTitle: title,

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useBrew } from '../context/BrewContext';
 import { DRIPPERS, POUR_METHODS } from '../data/equipment';
 import { ACCENT_PRESETS, CURATED_PALETTE_SWATCHES } from '../data/defaults';
@@ -39,10 +39,16 @@ const ModalShell: React.FC<{ title: string; subtitle?: string; onClose: () => vo
   </div>
 );
 
-const AddBeanModal: React.FC = () => {
+const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initialTitle?: string }> = ({
+  initialUrl = '',
+  initialText = '',
+  initialTitle = ''
+}) => {
   const { closeModal, addBean, showToast } = useBrew();
-  const [urlInput, setUrlInput] = useState('');
-  const [pasteInput, setPasteInput] = useState('');
+  const [urlInput, setUrlInput] = useState(initialUrl);
+  const [pasteInput, setPasteInput] = useState(
+    [initialTitle, initialText].filter(Boolean).join('\n').trim()
+  );
   const [analyzing, setAnalyzing] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [statusTone, setStatusTone] = useState<'ok' | 'warn'>('ok');
@@ -56,7 +62,7 @@ const AddBeanModal: React.FC = () => {
   const [roastDate, setRoastDate] = useState(new Date().toISOString().slice(0, 10));
   const [grams, setGrams] = useState('200');
   const [notesText, setNotesText] = useState('');
-  const [sourceUrl, setSourceUrl] = useState('');
+  const [sourceUrl, setSourceUrl] = useState(initialUrl);
 
   const applyParsed = (
     parsed: ReturnType<typeof parseBeanFromTextAndUrl>,
@@ -75,8 +81,9 @@ const AddBeanModal: React.FC = () => {
     setStatusMsg(msg);
   };
 
-  const handleAnalyzeUrl = async () => {
-    if (!urlInput.trim()) {
+  const runUrlAnalysis = async (targetUrl: string) => {
+    const clean = targetUrl.trim();
+    if (!clean) {
       showToast('원두 판매 페이지 URL을 입력해 주세요');
       return;
     }
@@ -84,7 +91,7 @@ const AddBeanModal: React.FC = () => {
     setFetchedPreview(null);
     setStatusTone('ok');
     setStatusMsg('대상 웹페이지에 접속해 본문 정보를 불러오는 중...');
-    const res = await tryFetchBeanMetadata(urlInput.trim());
+    const res = await tryFetchBeanMetadata(clean);
     setAnalyzing(false);
 
     if (res.fetched) {
@@ -108,11 +115,53 @@ const AddBeanModal: React.FC = () => {
     } else {
       applyParsed(
         res.parsed,
-        '⚠ 대상 사이트가 외부 접근을 차단해 URL 주소만 분석했습니다. 아래에 상품 설명을 붙여넣어 보완해 주세요.',
+        '⚠ 해외 서버 접근 차단(403/보안확인)이 걸린 쇼핑몰입니다. 페이지 본문을 복사해 [📋 클립보드 원탭 분석]을 누르거나 브라우저 [공유 → BREWNOTE]로 등록해 주세요.',
         'warn'
       );
     }
   };
+
+  const handleAnalyzeUrl = () => runUrlAnalysis(urlInput);
+
+  const handleClipboardOneTap = async () => {
+    try {
+      const clip = (await navigator.clipboard.readText()).trim();
+      if (!clip) {
+        showToast('클립보드가 비어 있습니다');
+        return;
+      }
+      if (/^https?:\/\/\S+$/i.test(clip)) {
+        setUrlInput(clip);
+        await runUrlAnalysis(clip);
+      } else {
+        const embeddedUrl = (clip.match(/https?:\/\/[^\s]+/i) || [])[0] || urlInput;
+        if (embeddedUrl && !urlInput) setUrlInput(embeddedUrl);
+        setPasteInput(clip);
+        const parsed = parseBeanFromTextAndUrl(embeddedUrl, clip);
+        applyParsed(
+          parsed,
+          parsed.fromJson
+            ? '✓ 클립보드 JSON에서 원두 정보를 자동 입력했습니다.'
+            : '✓ 클립보드 본문에서 원두명·원산지·가공·배전·컵노트를 자동 추출했습니다.',
+          'ok'
+        );
+      }
+    } catch {
+      showToast('클립보드 접근 권한이 거부되어 아래 칸에 직접 붙여넣어 주세요');
+      setStatusTone('warn');
+    }
+  };
+
+  useEffect(() => {
+    const sharedText = [initialTitle, initialText].filter(Boolean).join('\n').trim();
+    if (sharedText) {
+      const parsed = parseBeanFromTextAndUrl(initialUrl, sharedText);
+      applyParsed(parsed, '✓ 공유받은 상품 정보에서 원두 항목을 자동으로 채웠습니다.', 'ok');
+    } else if (initialUrl) {
+      runUrlAnalysis(initialUrl);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleAnalyzeText = () => {
     if (!pasteInput.trim()) {
@@ -161,14 +210,24 @@ const AddBeanModal: React.FC = () => {
 
   return (
     <ModalShell
-      title="새 원두 등록 (URL 자동 분석)"
-      subtitle="원두 판매 페이지 링크를 입력하면 실제 페이지에 접속해 원두명·로스터리·배전도·컵노트를 자동으로 읽어옵니다."
+      title="새 원두 등록 (URL · 클립보드 자동 분석)"
+      subtitle="원두 URL을 입력하거나, 접근 차단 쇼핑몰은 본문 복사 후 클립보드 원탭 분석·공유하기로 바로 채울 수 있습니다."
       onClose={closeModal}
     >
-      {/* URL Auto-Parser Box */}
-      <div className="bn-subcard p-3 space-y-2.5">
-        <div className="text-[11px] font-bold" style={{ color: 'var(--bn-accent)' }}>
-          🔗 원두 페이지 자동 접속 · 분석
+      {/* URL & Clipboard Auto-Parser Box */}
+      <div className="bn-subcard p-3.5 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-bold" style={{ color: 'var(--bn-accent)' }}>
+            🔗 원두 페이지 자동 접속 · 분석
+          </span>
+          <button
+            type="button"
+            disabled={analyzing}
+            onClick={handleClipboardOneTap}
+            className="bn-btn-ghost px-2.5 py-1 text-xs font-semibold shrink-0"
+          >
+            📋 클립보드 원탭 분석
+          </button>
         </div>
         <div className="flex gap-1.5">
           <input
@@ -181,14 +240,14 @@ const AddBeanModal: React.FC = () => {
                 handleAnalyzeUrl();
               }
             }}
-            placeholder="https://fritz.co.kr/product/..."
-            className="bn-input flex-1 px-2.5 py-1.5 text-xs"
+            placeholder="https://abrahamcoffee.com/product/..."
+            className="bn-input flex-1 px-3 py-2 text-sm"
           />
           <button
             type="button"
             disabled={analyzing}
             onClick={handleAnalyzeUrl}
-            className="bn-btn-accent px-3 py-1.5 text-xs shrink-0"
+            className="bn-btn-accent px-3.5 py-2 text-xs shrink-0"
           >
             {analyzing ? '접속 중...' : '페이지 분석'}
           </button>
@@ -196,7 +255,7 @@ const AddBeanModal: React.FC = () => {
 
         {statusMsg && (
           <div
-            className="text-[11px] leading-relaxed"
+            className="text-xs leading-relaxed"
             style={{ color: statusTone === 'ok' ? 'var(--bn-sage)' : 'var(--bn-warn)' }}
           >
             {statusMsg}
@@ -204,29 +263,29 @@ const AddBeanModal: React.FC = () => {
         )}
 
         {fetchedPreview && (fetchedPreview.title || fetchedPreview.summary) && (
-          <div className="bg-[#141417] border border-white/[0.06] rounded px-2.5 py-2 space-y-0.5 text-[11px]">
+          <div className="bg-[#141417] border border-white/[0.06] rounded px-3 py-2 space-y-0.5 text-xs">
             {fetchedPreview.title && (
               <div className="text-[#f5f5f3] font-semibold truncate">📄 {fetchedPreview.title}</div>
             )}
             {fetchedPreview.summary && (
-              <div className="text-[#8e8e98] line-clamp-2">{fetchedPreview.summary}</div>
+              <div className="text-[#9a9aa6] line-clamp-2">{fetchedPreview.summary}</div>
             )}
           </div>
         )}
 
-        <details open={statusTone === 'warn'} className="text-[11px] text-[#8e8e98]">
+        <details open={statusTone === 'warn'} className="text-xs text-[#9a9aa6]">
           <summary className="cursor-pointer hover:text-[#f5f5f3]">
-            접근 차단 사이트용 · 상품 설명 텍스트 / JSON 붙여넣기 (선택)
+            접근 차단 사이트용 · 상품 설명 텍스트 / JSON 붙여넣기
           </summary>
-          <div className="mt-2 space-y-1.5">
+          <div className="mt-2 space-y-2">
             <textarea
               rows={3}
               value={pasteInput}
               onChange={(e) => setPasteInput(e.target.value)}
               placeholder="쇼핑몰 상품 설명을 그대로 복사·붙여넣기 하거나 JSON을 붙여넣으세요"
-              className="bn-input w-full px-2.5 py-1.5 text-xs resize-none"
+              className="bn-input w-full px-3 py-2 text-sm resize-none"
             />
-            <button type="button" onClick={handleAnalyzeText} className="bn-btn-ghost px-3 py-1 text-[11px]">
+            <button type="button" onClick={handleAnalyzeText} className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold">
               텍스트/JSON 자동 파싱 적용
             </button>
           </div>
@@ -1191,7 +1250,13 @@ export const Modals: React.FC = () => {
 
   switch (modal.type) {
     case 'addBean':
-      return <AddBeanModal />;
+      return (
+        <AddBeanModal
+          initialUrl={modal.initialUrl}
+          initialText={modal.initialText}
+          initialTitle={modal.initialTitle}
+        />
+      );
     case 'addGrinder':
       return <AddGrinderModal />;
     case 'addMachine':

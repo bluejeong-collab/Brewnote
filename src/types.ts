@@ -263,7 +263,7 @@ export interface TechniqueGuide {
 
 export type ActiveModal =
   | null
-  | { type: 'addBean' }
+  | { type: 'addBean'; initialUrl?: string; initialText?: string; initialTitle?: string }
   | { type: 'addGrinder' }
   | { type: 'addMachine' }
   | { type: 'addRecipe' }
