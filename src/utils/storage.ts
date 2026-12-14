@@ -49,6 +49,13 @@ export function mergeAndMigrateState(parsed: Partial<AppState> | null | undefine
     merged.session.pourMethod = 'kettle';
   }
 
+  if (!['normal', 'large', 'xlarge'].includes(merged.fontSize)) {
+    merged.fontSize = 'normal';
+  }
+  if (![1, 2, 3, 4].includes(merged.brewStep)) {
+    merged.brewStep = 1;
+  }
+
   merged.campingMode = Boolean(merged.campingMode);
   merged.campingDrippers = Array.isArray(merged.campingDrippers)
     ? merged.campingDrippers.filter((id) => DRIPPERS.some((d) => d.id === id))

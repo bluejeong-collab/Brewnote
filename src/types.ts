@@ -1,7 +1,9 @@
 export type AccentPresetId = 'red' | 'cobalt' | 'steel_cyan' | 'white' | 'bronze' | 'sage' | 'custom';
-export type TabId = 'brew' | 'recipes' | 'gear' | 'logs';
+export type TabId = 'brew' | 'recipes' | 'gear' | 'logs' | 'settings';
 export type GearSubTabId = 'beans' | 'grinders' | 'machines' | 'drippers';
 export type SimMode = 'wide' | 'unfolded' | 'folded';
+export type FontSizeMode = 'normal' | 'large' | 'xlarge';
+export type BrewStep = 1 | 2 | 3 | 4;
 export type BrewMode = 'drip' | 'espresso';
 export type PourMethodId = 'kettle' | 'simpledrip';
 export type DripTierId = 'all' | 'official' | 'beginner' | 'championship';
@@ -234,6 +236,8 @@ export interface BrewSession {
 export interface AppState {
   accent: AccentPresetId;
   customAccentHex: string;
+  fontSize: FontSizeMode;
+  brewStep: BrewStep;
   tab: TabId;
   gearSubTab: GearSubTabId;
   simMode: SimMode;

@@ -6,10 +6,12 @@ import type {
   Bean,
   BrewLog,
   BrewMode,
+  BrewStep,
   DripperDef,
   DripTierId,
   EspressoMachine,
   EspTierId,
+  FontSizeMode,
   GearSubTabId,
   Grinder,
   PourMethodDef,
@@ -57,6 +59,9 @@ interface BrewContextValue {
   // Actions
   setAccent: (accent: AccentPresetId) => void;
   setCustomAccentHex: (hex: string) => void;
+  setFontSize: (size: FontSizeMode) => void;
+  setBrewStep: (step: BrewStep) => void;
+  resetSavedPrefs: () => void;
   setSimMode: (mode: SimMode) => void;
   setTab: (tab: TabId) => void;
   setGearSubTab: (sub: GearSubTabId) => void;
@@ -424,6 +429,21 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         d.accent = 'custom';
       });
     },
+    setFontSize: (size) => updateState((d) => { d.fontSize = size; }),
+    setBrewStep: (step) => updateState((d) => { d.brewStep = step; }),
+    resetSavedPrefs: () => {
+      updateState((d) => {
+        d.prefs = {
+          dripDoseG: null,
+          machineDoseMap: {},
+          lastGrinderByMode: {},
+          lastRecipeByMode: {},
+          lastTempByMode: {},
+          lastRpmByMode: {}
+        };
+      });
+      showToast('저장된 기본 도징·마지막 선택값을 초기화했습니다');
+    },
     setSimMode: (mode) => {
       if (mode !== 'folded') setMobileTimerOpen(false);
       updateState((d) => { d.simMode = mode; });
@@ -755,6 +775,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const m = d.machines.find((x) => x.id === d.session.machineId) || d.machines[0];
         const spec = getRecipeGrindSpec(g, rec, m);
         d.session.grinderValue = spec.start;
+        d.brewStep = 3;
         d.tab = 'brew';
       });
       setMobileTimerOpen(false);

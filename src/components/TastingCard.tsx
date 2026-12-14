@@ -40,22 +40,21 @@ export const TastingCard: React.FC = () => {
   const advice = computeDialInAdvice(state, activeGrinder, activeRecipe);
 
   return (
-    <div className="bn-card p-4 sm:p-5 space-y-4">
-      <div className="flex items-center justify-between">
+    <section className="bn-card p-4 sm:p-5 space-y-4">
+      <div className="flex items-center justify-between gap-2">
         <div>
-          <div className="text-[11px] uppercase tracking-[0.14em] text-[#8e8e98] font-semibold">
+          <div className="text-xs uppercase tracking-[0.14em] text-[#9a9aa6] font-semibold">
             TASTING &amp; DIAL-IN
           </div>
-          <h3 className="text-[15px] font-bold text-[#f5f5f3] mt-0.5">맛 피드백 · 다음 추출 자동 반영</h3>
+          <h3 className="text-base font-bold text-[#f5f5f3] mt-0.5">맛 피드백 · 다음 추출 반영</h3>
         </div>
-        {/* 5-star rating */}
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-1">
           {[1, 2, 3, 4, 5].map((star) => (
             <button
               key={star}
               type="button"
               onClick={() => setRating(star)}
-              className="text-lg leading-none px-0.5 cursor-pointer transition-transform hover:scale-110"
+              className="text-2xl leading-none px-0.5 cursor-pointer transition-transform hover:scale-110"
               style={{ color: star <= s.rating ? 'var(--bn-accent)' : '#3a3a44' }}
               aria-label={`${star}점`}
             >
@@ -66,7 +65,7 @@ export const TastingCard: React.FC = () => {
       </div>
 
       {/* 6 Taste Feedback Chips */}
-      <div className="grid grid-cols-3 gap-1.5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
         {FEEDBACK_OPTIONS.map((opt) => {
           const active = s.tasteFeedback === opt.id;
           return (
@@ -74,10 +73,10 @@ export const TastingCard: React.FC = () => {
               key={opt.id}
               type="button"
               onClick={() => setTasteFeedback(active ? '' : opt.id)}
-              className={`bn-pill px-2.5 py-2 text-left transition ${active ? 'active' : ''}`}
+              className={`bn-pill px-3 py-2.5 text-left transition ${active ? 'active' : ''}`}
             >
-              <div className="text-xs font-semibold leading-tight">{opt.label}</div>
-              <div className={`text-[10px] mt-0.5 ${active ? 'opacity-80' : 'text-[#6e6e78]'}`}>{opt.sub}</div>
+              <div className="text-sm font-bold leading-tight">{opt.label}</div>
+              <div className={`text-xs mt-0.5 ${active ? 'opacity-85' : 'text-[#8e8e98]'}`}>{opt.sub}</div>
             </button>
           );
         })}
@@ -86,21 +85,21 @@ export const TastingCard: React.FC = () => {
       {/* Real-time Dial-in Prescription */}
       {advice && (
         <div
-          className="p-3 rounded space-y-2"
+          className="p-3.5 rounded space-y-2"
           style={{
             background: 'var(--bn-accent-soft)',
-            borderLeft: '2px solid var(--bn-accent)'
+            borderLeft: '3px solid var(--bn-accent)'
           }}
         >
-          <div className="text-xs font-semibold text-[#f5f5f3] leading-relaxed">{advice.primary}</div>
-          <div className="text-[11px] text-[#c8c8d0] leading-relaxed">{advice.secondary}</div>
+          <div className="text-sm font-bold text-[#f5f5f3] leading-relaxed">{advice.primary}</div>
+          <div className="text-xs text-[#d6d6de] leading-relaxed">{advice.secondary}</div>
           {activeBean && (
-            <label className="flex items-center gap-2 pt-1.5 border-t border-white/[0.08] text-[11px] text-[#f5f5f3] cursor-pointer">
+            <label className="flex items-center gap-2 pt-2 border-t border-white/[0.1] text-xs text-[#f5f5f3] cursor-pointer">
               <input
                 type="checkbox"
                 checked={s.saveNextDialIn}
                 onChange={(e) => setSaveNextDialIn(e.target.checked)}
-                className="accent-[var(--bn-accent)]"
+                className="accent-[var(--bn-accent)] w-4 h-4"
               />
               <span>
                 저장 시 <strong>{activeBean.name}</strong> 다음 추출에 이 분쇄도·수온·비율 자동 반영
@@ -111,11 +110,11 @@ export const TastingCard: React.FC = () => {
       )}
 
       {/* 5 Sensory Sliders */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-3">
         {SENSORY_ITEMS.map((item) => (
-          <div key={item.key} className="space-y-1">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-[#a0a0aa]">{item.label}</span>
+          <div key={item.key} className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[#b0b0ba] font-medium">{item.label}</span>
               <span className="font-bold tabular text-[#f5f5f3]">{s.sensory[item.key]} / 5</span>
             </div>
             <input
@@ -132,9 +131,9 @@ export const TastingCard: React.FC = () => {
       </div>
 
       {/* Flavor Chips */}
-      <div className="space-y-1.5">
-        <div className="text-[11px] text-[#8e8e98]">느껴진 향미 (복수 선택)</div>
-        <div className="flex flex-wrap gap-1.5">
+      <div className="space-y-2">
+        <div className="text-xs text-[#9a9aa6] font-medium">느껴진 향미 (복수 선택)</div>
+        <div className="flex flex-wrap gap-2">
           {FLAVOR_CHIPS.map((fl) => {
             const active = s.flavors.includes(fl);
             return (
@@ -142,7 +141,7 @@ export const TastingCard: React.FC = () => {
                 key={fl}
                 type="button"
                 onClick={() => toggleFlavorChip(fl)}
-                className={`bn-pill px-2.5 py-1 text-[11px] ${active ? 'active' : ''}`}
+                className={`bn-pill px-3 py-1.5 text-xs ${active ? 'active' : ''}`}
               >
                 #{fl}
               </button>
@@ -152,18 +151,18 @@ export const TastingCard: React.FC = () => {
       </div>
 
       {/* Notes + Save */}
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <textarea
           rows={2}
           value={s.notes}
           onChange={(e) => setSessionNotes(e.target.value)}
           placeholder="한 줄 테이스팅 메모 (예: 자스민 향이 화사하고 깔끔한 여운)"
-          className="bn-input w-full px-3 py-2 text-xs resize-none"
+          className="bn-input w-full px-3.5 py-2.5 text-sm resize-none"
         />
-        <button type="button" onClick={saveBrewLog} className="bn-btn-accent w-full py-2.5 text-sm font-bold">
+        <button type="button" onClick={saveBrewLog} className="bn-btn-accent w-full py-3.5 text-base font-bold">
           추출 기록 저장하기
         </button>
       </div>
-    </div>
+    </section>
   );
 };

@@ -100,6 +100,8 @@ export function createDefaultState(): AppState {
   return {
     accent: "red",
     customAccentHex: "#2563EB",
+    fontSize: "normal",
+    brewStep: 1,
     tab: "brew",
     gearSubTab: "beans",
     simMode: "wide",

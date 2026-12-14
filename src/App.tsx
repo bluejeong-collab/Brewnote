@@ -1,16 +1,27 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BrewProvider, useBrew } from './context/BrewContext';
 import { FoldPreviewBar, Header } from './components/Header';
-import { BottomNav, FoldedTimerBar } from './components/BottomNav';
+import { BottomNav } from './components/BottomNav';
 import { BrewTab } from './components/BrewTab';
 import { RecipesTab } from './components/RecipesTab';
 import { GearTab } from './components/GearTab';
 import { LogsTab } from './components/LogsTab';
+import { SettingsTab } from './components/SettingsTab';
 import { Modals } from './components/Modals';
 import { computeCustomAccentTokens } from './utils/color';
 
+const FONT_ROOT_PX: Record<'normal' | 'large' | 'xlarge', string> = {
+  normal: '16.5px',
+  large: '18px',
+  xlarge: '19.5px'
+};
+
 const AppShell: React.FC = () => {
-  const { state, mobileTimerOpen, toast } = useBrew();
+  const { state, toast } = useBrew();
+
+  useEffect(() => {
+    document.documentElement.style.fontSize = FONT_ROOT_PX[state.fontSize] || '16.5px';
+  }, [state.fontSize]);
 
   const customStyle: React.CSSProperties | undefined =
     state.accent === 'custom'
@@ -27,8 +38,7 @@ const AppShell: React.FC = () => {
 
   const shellClasses = [
     'bn-shell',
-    state.simMode === 'folded' ? 'sim-folded' : state.simMode === 'unfolded' ? 'sim-unfolded' : '',
-    mobileTimerOpen ? 'mobile-timer-open' : ''
+    state.simMode === 'folded' ? 'sim-folded' : state.simMode === 'unfolded' ? 'sim-unfolded' : ''
   ]
     .filter(Boolean)
     .join(' ');
@@ -45,8 +55,8 @@ const AppShell: React.FC = () => {
           {state.tab === 'recipes' && <RecipesTab />}
           {state.tab === 'gear' && <GearTab />}
           {state.tab === 'logs' && <LogsTab />}
+          {state.tab === 'settings' && <SettingsTab />}
         </main>
-        <FoldedTimerBar />
         <BottomNav />
       </div>
 
