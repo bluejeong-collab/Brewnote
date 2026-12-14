@@ -58,6 +58,7 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
 
   const [imageItems, setImageItems] = useState<Array<{ file: File; previewUrl: string }>>([]);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const hasGeminiKey = Boolean(getSavedGeminiApiKey());
 
   const [name, setName] = useState('');
@@ -328,6 +329,17 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
             }}
             className="hidden"
           />
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={(e) => {
+              if (e.target.files) appendImages(e.target.files);
+              e.target.value = '';
+            }}
+            className="hidden"
+          />
 
           {!hasGeminiKey ? (
             <div className="bg-[#141417] border border-white/[0.06] rounded p-3 space-y-2">
@@ -347,24 +359,33 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={aiAnalyzing || imageItems.length >= 4}
+                  onClick={() => cameraInputRef.current?.click()}
+                  className="bn-btn-ghost py-2.5 px-3 text-xs font-bold disabled:opacity-40"
+                >
+                  📸 카메라 바로 촬영
+                </button>
                 <button
                   type="button"
                   disabled={aiAnalyzing || imageItems.length >= 4}
                   onClick={() => imageInputRef.current?.click()}
-                  className="bn-btn-ghost px-3 py-2 text-xs font-semibold disabled:opacity-40"
+                  className="bn-btn-ghost py-2.5 px-3 text-xs font-semibold disabled:opacity-40"
                 >
-                  + 캡처 / 사진 선택 (최대 4장)
-                </button>
-                <button
-                  type="button"
-                  disabled={aiAnalyzing || imageItems.length === 0}
-                  onClick={handleAnalyzeImagesWithAI}
-                  className="bn-btn-accent px-3.5 py-2 text-xs font-bold disabled:opacity-40"
-                >
-                  {aiAnalyzing ? '✨ AI 판독 중...' : '✨ AI로 원두 정보 자동 추출'}
+                  🖼 갤러리 · 캡처 선택
                 </button>
               </div>
+
+              <button
+                type="button"
+                disabled={aiAnalyzing || imageItems.length === 0}
+                onClick={handleAnalyzeImagesWithAI}
+                className="bn-btn-accent w-full py-2.5 px-3.5 text-sm font-bold disabled:opacity-40"
+              >
+                {aiAnalyzing ? '✨ AI 판독 중...' : `✨ AI로 원두 정보 자동 추출${imageItems.length > 0 ? ` (${imageItems.length}장)` : ''}`}
+              </button>
 
               {imageItems.length > 0 && (
                 <div className="grid grid-cols-4 gap-2 pt-1">
@@ -387,8 +408,8 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
                 </div>
               )}
 
-              <div className="text-[11px] text-[#8e8e98]">
-                💡 팁: 스마트스토어 상품명 화면 1장 + 맛/배전도 상세 이미지 1장을 같이 올리면 가장 정확합니다. (이미지 붙여넣기도 가능)
+              <div className="text-xs text-[#9a9aa6]">
+                💡 원두 봉투 앞·뒷면을 바로 촬영하거나, 스마트스토어 캡처 1~2장을 함께 올리면 더 정확합니다. (최대 4장)
               </div>
             </>
           )}
