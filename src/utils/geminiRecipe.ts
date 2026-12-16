@@ -1,5 +1,6 @@
 import type {
   Bean,
+  BrewLog,
   BrewMode,
   DripperDef,
   DripStep,
@@ -16,6 +17,7 @@ import {
   formatGrinderVal,
   getRecipeGrindSpec
 } from './brewCalc';
+import { getBaristaSkillConfig } from './baristaSkill';
 import { discoverCandidateModels, getSavedGeminiApiKey, getSavedGeminiModel } from './geminiVision';
 
 function isFallbackableError(status: number, msg: string): boolean {
@@ -36,13 +38,16 @@ export interface GenerateAiRecipeInput {
   grinder: Grinder;
   doseG: number;
   isIced: boolean;
+  isCampingMode?: boolean;
   baseRecipe: Recipe;
+  recentLogs?: BrewLog[];
   styleHint?: string;
 }
 
 export interface GenerateAiRecipeResult {
   recipe: Recipe;
   model: string;
+  skillName?: string;
 }
 
 export async function generateRealtimeAiRecipe(
@@ -64,7 +69,21 @@ export async function generateRealtimeAiRecipe(
       ? Array.from(new Set([preferred, ...discovered]))
       : discovered;
 
-  const { bean, mode, dripper, pourMethod, machine, grinder, doseG, isIced, baseRecipe, styleHint } = input;
+  const skill = getBaristaSkillConfig();
+  const {
+    bean,
+    mode,
+    dripper,
+    pourMethod,
+    machine,
+    grinder,
+    doseG,
+    isIced,
+    isCampingMode,
+    baseRecipe,
+    recentLogs,
+    styleHint
+  } = input;
   const isDrip = mode === 'drip';
   const tempRec = computeRecommendedTempC(bean, mode, baseRecipe, isDrip ? null : machine);
   const grindSpec = getRecipeGrindSpec(grinder, baseRecipe, isDrip ? null : machine, bean, doseG);
@@ -78,44 +97,67 @@ export async function generateRealtimeAiRecipe(
         `원산지: ${bean.origin || '미상'}`,
         `가공방식: ${bean.process || '미상'}`,
         `배전도: ${bean.roastLevel || '중배전'}`,
-        `숙성상태: ${freshness?.label || '미상'}`,
+        `로스팅 일자 / 숙성상태: ${bean.roastDate || '미입력'} (${freshness?.label || '미상'})`,
         `컵노트/맛: ${bean.flavorNotes?.length ? bean.flavorNotes.join(', ') : '미상'}`,
-        bean.nextDialInNote ? `최근 맛 피드백 기록: ${bean.nextDialInNote}` : ''
+        bean.nextDialInNote ? `최근 맛 피드백 세팅 메모: ${bean.nextDialInNote}` : ''
       ]
         .filter(Boolean)
         .join('\n')
-    : '원두 정보 미지정 (스페셜티 중약배전 기준)';
+    : '원두 정보 미지정 (스페셜티 중배전 기준)';
 
   const equipDesc = isDrip
     ? [
-        `추출 방식: 핸드드립 (${isIced ? 'ICE 급랭 - 뜨거운 물 60% + 얼음 40%' : 'HOT'})`,
+        `추출 방식: 핸드드립 (${isIced ? 'ICE 급랭 - 얼음 + 뜨거운 물 분할' : 'HOT'})`,
+        `환경: ${isCampingMode ? '캠핑 모드 (야외 환경 열손실 고려)' : '홈 카페'}`,
         `드리퍼: ${dripper.name} (${dripper.desc})`,
         `푸어 도구: ${pourMethod === 'simpledrip' ? 'TIMEMORE SimpleDrip (13홀 샤워 어시스트)' : '드립포트 (구스넥 케틀)'}`,
         `원두 도징량: ${doseG}g`,
-        `참고 베이스 스타일: ${baseRecipe.title}`,
-        styleHint ? `사용자 요청 성향: ${styleHint}` : ''
-      ]
-        .filter(Boolean)
-        .join('\n')
+        `현재 선택된 베이스 스타일: ${baseRecipe.title}`,
+        styleHint ? `추가 요청 성향: ${styleHint}` : '추가 요청 성향: 커스텀 스킬의 기본 입맛 취향 최우선 적용'
+      ].join('\n')
     : [
-        `추출 방식: 에스프레소`,
+        `추출 방식: 에스프레소 (${isIced ? 'ICE' : 'HOT'})`,
+        `환경: ${isCampingMode ? '캠핑 모드 (야외 이중 예열 권장)' : '홈 카페'}`,
         `에스프레소 머신: ${machine.name} (${machine.portafilterMm}mm 바스켓, ${machine.pressureBar}bar, ${machine.subtitle})`,
         `원두 도징량: ${doseG}g`,
-        `참고 베이스 메뉴: ${baseRecipe.title}${baseRecipe.bypassWaterMl ? ` (기존 가수량 ${baseRecipe.bypassWaterMl}ml)` : ''}`,
-        styleHint ? `사용자 요청 성향: ${styleHint}` : ''
-      ]
-        .filter(Boolean)
-        .join('\n');
+        `현재 선택된 베이스 메뉴: ${baseRecipe.title}${baseRecipe.bypassWaterMl ? ` (기존 가수량 ${baseRecipe.bypassWaterMl}ml)` : ''}`,
+        styleHint ? `추가 요청 성향: ${styleHint}` : '추가 요청 성향: 커스텀 스킬의 기본 입맛 취향 최우선 적용'
+      ].join('\n');
 
   const grinderDesc = [
     `그라인더: ${grinder.name} (${grinder.burr}, 단위: ${grinder.unit}, 최소조절: ${grinder.stepSize})`,
-    `현재 조합 계산 권장 구간: ${formatGrinderVal(grinder, grindSpec.min)} ~ ${formatGrinderVal(grinder, grindSpec.max)} (기준 시작값 ${formatGrinderVal(grinder, grindSpec.start)})`,
-    `원두 특성 권장 수온 기준: ${tempRec.tempC}°C (${tempRec.reason})`
+    `앱 계산 참고 구간: ${formatGrinderVal(grinder, grindSpec.min)} ~ ${formatGrinderVal(grinder, grindSpec.max)} (커스텀 스킬에 이 그라인더의 전용 캘리브레이션 수치가 있으면 스킬 수치를 최우선으로 따르세요)`,
+    `앱 계산 참고 수온: ${tempRec.tempC}°C (${tempRec.reason})`
   ].join('\n');
 
-  const prompt = [
-    '당신은 세계 바리스타 챔피언십(WBC/WBrC) 수준의 한국 스페셜티 커피 추출 코치입니다.',
-    '아래의 [원두], [원두량 및 추출 장비], [그라인더] 조건에 딱 맞춘 **실시간 맞춤 추출 레시피**를 설계하고 반드시 지정된 JSON 스키마로만 답변하세요.',
+  const beanLogs = (recentLogs || [])
+    .filter((l) => (bean ? l.beanId === bean.id || l.beanName === bean.name : false))
+    .slice(0, 3);
+  const logsDesc =
+    beanLogs.length > 0
+      ? beanLogs
+          .map(
+            (l) =>
+              `- [${l.brewedAt.slice(0, 10)}] ${l.equipmentName} + ${l.grinderName} ${l.grinderSetting}, ${l.doseG}g → ${l.yieldG}g, ${l.tempC}°C, ${l.totalTimeSec}초, 피드백: ${l.tasteFeedback}${l.notes ? ` (${l.notes})` : ''}`
+          )
+          .join('\n')
+      : '';
+
+  const systemInstructionText = skill.enabled
+    ? [
+        skill.content,
+        '',
+        '---',
+        '[BREWNOTE 앱 실시간 연동 규칙]',
+        '- 위 커스텀 바리스타 스킬의 입맛 취향, 장비/그라인더 캘리브레이션 기준, 원두 케미스트리 매트릭스, 드리퍼/머신 보정 규칙, 그리고 저장된 추출 후기(Dialed-In Tasting Notes)를 100% 최우선으로 적용해 레시피를 계산하세요.',
+        '- 단, 이 응답은 BREWNOTE 앱의 실시간 레시피 카드와 4단계 타이머에 직접 자동 연동되므로, 마크다운 표 대신 반드시 지정된 JSON 스키마로만 출력하세요.',
+        '- 스킬에 기재된 현재 그라인더의 정확한 눈금/클릭(예: Timemore 064s, Mahlkonig X64 SD, 1Zpresso K-Ultra, Kingrinder K6, Timemore S3)을 `recommendedGrindVal` 숫자로 반환하세요.',
+        '- 저장된 추출 후기(스킬 내 후기 또는 앱 최근 로그)가 현재 원두와 일치하면 후기 수치를 우선 반영하고 `title` 또는 `summary`에 `(후기 반영)`을 표기하세요.'
+      ].join('\n')
+    : '당신은 세계 바리스타 챔피언십(WBC/WBrC) 수준의 한국 스페셜티 커피 추출 코치입니다. 주어진 원두·도징량·장비·그라인더 조건에 맞춘 실시간 추출 레시피를 지정된 JSON 스키마로만 출력하세요.';
+
+  const userPrompt = [
+    '아래 현재 추출 조건에 맞는 실시간 맞춤 레시피를 JSON으로 생성해 주세요.',
     '',
     '[원두 정보]',
     beanDesc,
@@ -123,33 +165,35 @@ export async function generateRealtimeAiRecipe(
     '[원두량 및 추출 장비]',
     equipDesc,
     '',
-    '[그라인더 및 기준]',
+    '[그라인더]',
     grinderDesc,
+    logsDesc ? `\n[앱에 기록된 이 원두의 최근 추출 로그]\n${logsDesc}` : '',
     '',
-    '설계 규칙:',
-    '1. title: 원두·도징량·장비 특징이 드러나는 간결한 한국어 레시피 제목 (예: "에티오피아 예가체프 18g · V60 플로럴 강조")',
-    '2. summary: 왜 이 온도·분쇄도·푸어/압력 전략을 선택했는지 원두의 배전도·가공방식·숙성도·도징량을 근거로 한국어 2문장으로 명확하게 설명.',
-    `3. tempC: 원두 배전도·가공방식에 맞는 최적 추출 수온(정수, ${isDrip ? '84~96' : '87~96'}°C).`,
-    `4. ratio: 추출 비율 1:X 의 X값 (${isDrip ? '12.5~17.5 사이 소수 1자리' : '1.5~3.2 사이 소수 1자리'}).`,
-    `5. recommendedGrindVal: 현재 그라인더(${grinder.name}, 단위: ${grinder.unit}) 기준 추천 시작 숫자(반드시 ${grindSpec.min} ~ ${grindSpec.max} 부근의 현실적인 숫자).`,
-    '6. grindAdvice: 현재 도징량과 원두 밀도(배전도)를 고려한 분쇄도 한 줄 조언.',
+    'JSON 출력 세부 규칙:',
+    '1. title: 원두명·도징량·장비·핵심 전략이 드러나는 간결한 한국어 레시피 제목.',
+    '2. summary: 원두 배전도·가공방식·숙성도·도징량·장비 특성을 근거로 이 수온·분쇄도·추출 전략을 선택한 이유를 한국어 2문장으로 명확히 설명.',
+    `3. tempC: 최적 추출 수온(정수, ${isDrip ? '84~96' : '87~96'}°C).`,
+    `4. ratio: 추출 비율 1:X 의 X값 (${isDrip ? '11.5~17.5 소수 1자리' : '1.4~3.2 소수 1자리'}).`,
+    `5. recommendedGrindVal: 현재 그라인더(${grinder.name}, 단위: ${grinder.unit}) 기준 추천 시작 숫자.`,
+    '6. grindAdvice: 현재 그라인더 버 특성, 도징량(딥베드 여부), 배전도/디카페인 등을 고려한 분쇄도 한 줄 조언.',
     isDrip
       ? [
-          `7. steps: 핸드드립 3~5단계 배열. 각 항목은 { label, durationSec, waterMl, tip }.`,
-          `   - 중요: 모든 단계의 waterMl 합계는 반드시 ${isIced ? '뜨거운 물(doseG * ratio * 0.6)' : '총 물량(doseG * ratio)'}에 정확히 일치해야 합니다.`,
-          '   - 1단계는 반드시 뜸 들이기(Bloom)로 원두량의 2~2.5배 물량과 숙성일에 맞는 시간을 지정하세요.',
-          pourMethod === 'simpledrip'
-            ? '   - TIMEMORE SimpleDrip 사용 중이므로 13홀 샤워 어시스트 상단 수위·회전 없이 수직 붓기 팁을 반영하세요.'
-            : '   - 각 푸어 단계의 물줄기(중앙/나선형), 높이, 스월링 여부를 구체적이고 실행 가능하게 작성하세요.'
+          '7. steps: 핸드드립 3~5단계 배열 { label, durationSec, waterMl, tip }.',
+          `   - 모든 단계의 waterMl 합계는 반드시 ${isIced ? '뜨거운 추출수(총 물량의 약 60%)' : '총 물량(doseG * ratio)'}에 정확히 일치시켜 주세요.`,
+          '   - 1단계는 뜸 들이기(Bloom)로 원두량·로스팅 일수에 맞는 물량과 시간을 설정하고, 각 단계별 물줄기 굵기·동선·수위 제어 팁을 구체적으로 적으세요.'
         ].join('\n')
       : [
-          '7. targetMinSec, targetMaxSec: 목표 샷 추출 시간 범위(초, 예: 26 ~ 32).',
-          '8. pressureNote: 머신 특성에 맞춘 압력·프리인퓨전 요약 (예: "저압 6초 프리인퓨전 → 9bar 본추출").',
-          '9. bypassWaterMl & waterOrder: 아메리카노("shot_first")/롱블랙("water_first")/라떼("milk_after")가 아니면 bypassWaterMl은 0, waterOrder는 "none".',
+          '7. targetMinSec, targetMaxSec: 목표 샷 추출 시간 범위(초).',
+          '8. pressureNote: 머신(브레빌 BES920 / 팝앤프레스 Ver.2 등)에 맞는 예열·프리인퓨전·압력 프로파일 요약.',
+          '9. bypassWaterMl & waterOrder: 롱블랙("water_first"), 아메리카노("shot_first"), 라떼("milk_after")는 스킬의 음용 비율을 도징량에 맞춰 산출하고, 스트레이트 샷이면 bypassWaterMl은 0, waterOrder는 "none".',
           '10. phases: 에스프레소 추출 2~3구간 배열 { label, startSec, endSec, pressure } (startSec은 0부터 연속).'
         ].join('\n'),
-    '11. baristaTips: 이 원두의 컵노트를 가장 잘 끌어내기 위한 핵심 팁 2~3개 (짧은 한국어 문장 배열).'
-  ].join('\n');
+    '11. baristaTips: 이 조합에서 최고의 맛을 끌어내기 위한 핵심 실행 포인트 2~3개 (한국어 배열).',
+    '12. troubleshootBitter: 맛이 쓰거나 떫을 때 한 번에 1가지 변수로 조정하는 구체적 수치 1줄 (예: 그라인더 눈금 상향 또는 온도 하향).',
+    '13. troubleshootSour: 산미가 튀거나 밍밍할 때 한 번에 1가지 변수로 조정하는 구체적 수치 1줄 (예: 그라인더 눈금 조임 또는 온도 상향).'
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const responseSchema = isDrip
     ? {
@@ -177,9 +221,22 @@ export async function generateRealtimeAiRecipe(
           baristaTips: {
             type: 'ARRAY',
             items: { type: 'STRING' }
-          }
+          },
+          troubleshootBitter: { type: 'STRING' },
+          troubleshootSour: { type: 'STRING' }
         },
-        required: ['title', 'summary', 'tempC', 'ratio', 'recommendedGrindVal', 'grindAdvice', 'steps', 'baristaTips']
+        required: [
+          'title',
+          'summary',
+          'tempC',
+          'ratio',
+          'recommendedGrindVal',
+          'grindAdvice',
+          'steps',
+          'baristaTips',
+          'troubleshootBitter',
+          'troubleshootSour'
+        ]
       }
     : {
         type: 'OBJECT',
@@ -211,7 +268,9 @@ export async function generateRealtimeAiRecipe(
           baristaTips: {
             type: 'ARRAY',
             items: { type: 'STRING' }
-          }
+          },
+          troubleshootBitter: { type: 'STRING' },
+          troubleshootSour: { type: 'STRING' }
         },
         required: [
           'title',
@@ -226,14 +285,19 @@ export async function generateRealtimeAiRecipe(
           'bypassWaterMl',
           'waterOrder',
           'phases',
-          'baristaTips'
+          'baristaTips',
+          'troubleshootBitter',
+          'troubleshootSour'
         ]
       };
 
   const requestBody = {
-    contents: [{ parts: [{ text: prompt }] }],
+    systemInstruction: {
+      parts: [{ text: systemInstructionText }]
+    },
+    contents: [{ parts: [{ text: userPrompt }] }],
     generationConfig: {
-      temperature: 0.35,
+      temperature: 0.3,
       responseMimeType: 'application/json',
       responseSchema
     }
@@ -284,18 +348,14 @@ export async function generateRealtimeAiRecipe(
         Math.min(96, Math.round(Number(data.tempC) || tempRec.tempC))
       );
       const safeRatio = isDrip
-        ? Math.max(11.0, Math.min(18.5, Number((Number(data.ratio) || baseRecipe.ratio || 15.5).toFixed(1))))
+        ? Math.max(10.5, Math.min(18.5, Number((Number(data.ratio) || baseRecipe.ratio || 15.0).toFixed(1))))
         : Math.max(1.2, Math.min(3.8, Number((Number(data.ratio) || baseRecipe.ratio || 2.0).toFixed(1))));
 
+      // 커스텀 스킬의 실전 그라인더 눈금을 존중하되 0~200 범위로 안전 검증
       const rawGrind = Number(data.recommendedGrindVal);
       const safeGrind =
-        !Number.isNaN(rawGrind) && rawGrind > 0
-          ? Number(
-              Math.max(
-                Math.max(0, grindSpec.min - grinder.dialStepFine * 2),
-                Math.min(grindSpec.max + grinder.dialStepFine * 2, rawGrind)
-              ).toFixed(dec)
-            )
+        !Number.isNaN(rawGrind) && rawGrind > 0 && rawGrind <= 250
+          ? Number(rawGrind.toFixed(dec))
           : grindSpec.start;
 
       const contextKey = buildLiveContextKey({
@@ -378,12 +438,15 @@ export async function generateRealtimeAiRecipe(
         bypassWaterMl: !isDrip ? Math.max(0, Math.round(Number(data.bypassWaterMl) || 0)) : 0,
         waterOrder: !isDrip ? safeWaterOrder : 'none',
         grindNote: String(data.grindAdvice || `${grinder.name} ${formatGrinderVal(grinder, safeGrind)} 추천`).trim(),
-        desc: String(data.summary || '원두·도징량·장비에 맞춰 Gemini AI가 실시간 생성한 맞춤 레시피입니다.').trim(),
+        desc: String(data.summary || '커스텀 바리스타 스킬 기준으로 실시간 생성된 맞춤 레시피입니다.').trim(),
         isCustom: true,
         isAiGenerated: true,
         aiModel: model,
+        aiSkillName: skill.enabled ? skill.name : undefined,
         aiSummary: String(data.summary || '').trim(),
         aiBaristaTips: baristaTips,
+        aiTroubleshootBitter: String(data.troubleshootBitter || '').trim() || undefined,
+        aiTroubleshootSour: String(data.troubleshootSour || '').trim() || undefined,
         aiRecommendedGrindVal: safeGrind,
         aiGrindAdvice: String(data.grindAdvice || '').trim(),
         aiContextKey: contextKey,
@@ -391,7 +454,7 @@ export async function generateRealtimeAiRecipe(
         phases
       };
 
-      return { recipe: aiRecipe, model };
+      return { recipe: aiRecipe, model, skillName: skill.enabled ? skill.name : undefined };
     } catch (e) {
       if (e instanceof Error && e.message.startsWith('Gemini API 오류:')) {
         throw e;

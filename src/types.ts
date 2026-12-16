@@ -114,8 +114,11 @@ export interface Recipe {
   isCustom?: boolean;
   isAiGenerated?: boolean;
   aiModel?: string;
+  aiSkillName?: string;
   aiSummary?: string;
   aiBaristaTips?: string[];
+  aiTroubleshootBitter?: string;
+  aiTroubleshootSour?: string;
   aiRecommendedGrindVal?: number;
   aiGrindAdvice?: string;
   aiContextKey?: string;

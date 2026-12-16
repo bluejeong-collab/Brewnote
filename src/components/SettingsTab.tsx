@@ -10,7 +10,12 @@ import {
   saveGeminiModel,
   testGeminiApiKey
 } from '../utils/geminiVision';
-import { IconArrowUpDown, IconBell, IconDownload, IconSparkles, IconTent, IconUpload } from './Icons';
+import {
+  getBaristaSkillConfig,
+  resetBaristaSkillToDefault,
+  saveBaristaSkillConfig
+} from '../utils/baristaSkill';
+import { IconArrowUpDown, IconBell, IconBook, IconDownload, IconSparkles, IconTent, IconUpload } from './Icons';
 import type { FontSizeMode } from '../types';
 
 const FONT_SIZE_OPTIONS: Array<{ id: FontSizeMode; label: string; desc: string }> = [
@@ -43,6 +48,63 @@ export const SettingsTab: React.FC = () => {
   const [testingKey, setTestingKey] = useState(false);
   const [keyTestMsg, setKeyTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const initialSkill = getBaristaSkillConfig();
+  const [skillEnabled, setSkillEnabled] = useState(initialSkill.enabled);
+  const [skillName, setSkillName] = useState(initialSkill.name);
+  const [skillContent, setSkillContent] = useState(initialSkill.content);
+  const [skillCustomized, setSkillCustomized] = useState(initialSkill.isCustomized);
+  const [skillEditorOpen, setSkillEditorOpen] = useState(false);
+  const skillFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleToggleSkillEnabled = () => {
+    const next = !skillEnabled;
+    setSkillEnabled(next);
+    const saved = saveBaristaSkillConfig({ enabled: next, name: skillName, content: skillContent });
+    setSkillCustomized(saved.isCustomized);
+    showToast(next ? `AI 바리스타 스킬(${saved.name}) 적용 ON` : 'AI 바리스타 커스텀 스킬 적용 OFF');
+  };
+
+  const handleSaveSkill = () => {
+    const saved = saveBaristaSkillConfig({ enabled: skillEnabled, name: skillName, content: skillContent });
+    setSkillName(saved.name);
+    setSkillContent(saved.content);
+    setSkillCustomized(saved.isCustomized);
+    showToast(`커스텀 AI 스킬(${saved.name})이 저장되었습니다`);
+  };
+
+  const handleResetSkill = () => {
+    const def = resetBaristaSkillToDefault();
+    setSkillEnabled(def.enabled);
+    setSkillName(def.name);
+    setSkillContent(def.content);
+    setSkillCustomized(def.isCustomized);
+    showToast('기본 스킬(home-cafe-barista) 원본으로 복원했습니다');
+  };
+
+  const handleImportSkillFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '').trim();
+      if (!text) {
+        showToast('빈 파일입니다');
+        return;
+      }
+      const matchName = text.match(/^name:\s*(.+)$/m);
+      const nextName = matchName ? matchName[1].trim() : file.name.replace(/\.(md|txt)$/i, '') || skillName;
+      const saved = saveBaristaSkillConfig({ enabled: true, name: nextName, content: text });
+      setSkillEnabled(saved.enabled);
+      setSkillName(saved.name);
+      setSkillContent(saved.content);
+      setSkillCustomized(saved.isCustomized);
+      setSkillEditorOpen(true);
+      showToast(`스킬 파일(${saved.name})을 불러와 저장했습니다`);
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
 
   const handleSaveApiKey = () => {
     const clean = apiKeyInput.trim();
@@ -351,13 +413,13 @@ export const SettingsTab: React.FC = () => {
         </div>
       </section>
 
-      {/* 4. Gemini Vision AI Key */}
+      {/* 4. Gemini Vision & Realtime Recipe AI Key */}
       <section className="bn-card p-5 space-y-3.5">
         <div className="flex items-start justify-between gap-2 flex-wrap">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <IconSparkles size={16} />
-              <h2 className="text-base font-bold text-[#f5f5f3]">AI 원두 이미지 분석 (Gemini API)</h2>
+              <h2 className="text-base font-bold text-[#f5f5f3]">Gemini AI 연동 (원두 사진 · 실시간 레시피)</h2>
               <span
                 className="text-xs font-semibold px-2 py-0.5 rounded-[2px] border"
                 style={{
@@ -370,7 +432,7 @@ export const SettingsTab: React.FC = () => {
               </span>
             </div>
             <p className="text-sm text-[#8e8e98] mt-1 leading-relaxed">
-              스마트스토어·쿠팡 상세페이지 캡처나 원두 봉투 사진 속 <strong>원두명·로스터리·맛·가공·배전도·원산지</strong>를 AI가 읽어 자동 입력합니다. 키는 이 기기 브라우저에만 저장되며 JSON 백업에는 포함되지 않습니다.
+              원두 봉투·쇼핑몰 캡처 자동 분석과 <strong>3단계 실시간 맞춤 레시피 생성</strong>에 사용됩니다. 키는 이 기기 브라우저에만 저장되며 JSON 백업에는 포함되지 않습니다.
             </p>
           </div>
           <a
@@ -451,6 +513,120 @@ export const SettingsTab: React.FC = () => {
             style={{ color: keyTestMsg.ok ? 'var(--bn-sage)' : 'var(--bn-warn)' }}
           >
             {keyTestMsg.text}
+          </div>
+        )}
+      </section>
+
+      {/* 4-B. Custom AI Barista Skill (System Instruction) */}
+      <section className="bn-card p-5 space-y-3.5">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <IconBook size={16} />
+              <h2 className="text-base font-bold text-[#f5f5f3]">AI 바리스타 커스텀 스킬 (지침)</h2>
+              <span
+                className="text-xs font-semibold px-2 py-0.5 rounded-[2px] border"
+                style={{
+                  borderColor: skillEnabled ? 'var(--bn-accent-border)' : 'var(--bn-border)',
+                  background: skillEnabled ? 'var(--bn-accent-soft)' : 'transparent',
+                  color: skillEnabled ? 'var(--bn-accent)' : 'var(--bn-muted)'
+                }}
+              >
+                {skillEnabled ? `${skillName} 적용 중` : '비활성'}
+              </span>
+              {skillCustomized && (
+                <span
+                  className="text-[11px] px-2 py-0.5 rounded-[2px] border text-[#b4b4be]"
+                  style={{ borderColor: 'var(--bn-border)' }}
+                >
+                  사용자 수정됨
+                </span>
+              )}
+            </div>
+            <p className="text-sm text-[#8e8e98] mt-1 leading-relaxed">
+              <strong>home-cafe-barista</strong> 스킬(장비·그라인더 캘리브레이션, 바디·단맛 취향, 원두 케미스트리 매트릭스, 추출 후기)이 기본 내장되어 있으며, 3단계 AI 실시간 레시피 생성 시 System Instruction으로 자동 반영됩니다.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleToggleSkillEnabled}
+            className={`px-4 py-2 text-xs font-bold shrink-0 ${skillEnabled ? 'bn-btn-accent' : 'bn-pill'}`}
+          >
+            {skillEnabled ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSkillEditorOpen((v) => !v)}
+            className="bn-btn-ghost px-3.5 py-2 text-xs font-semibold"
+          >
+            {skillEditorOpen ? '▲ 스킬 지침 편집기 접기' : '▼ 스킬 지침 보기 · 직접 수정'}
+          </button>
+          <button
+            type="button"
+            onClick={() => skillFileInputRef.current?.click()}
+            className="bn-btn-ghost px-3.5 py-2 text-xs font-semibold"
+          >
+            <IconUpload size={13} />
+            <span>SKILL.md / .txt 불러오기</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleResetSkill}
+            className="bn-btn-ghost px-3 py-2 text-xs"
+          >
+            기본 스킬 복원
+          </button>
+          <input
+            ref={skillFileInputRef}
+            type="file"
+            accept=".md,.txt,text/markdown,text/plain"
+            onChange={handleImportSkillFile}
+            className="hidden"
+          />
+          <span className="text-xs text-[#8e8e98] tabular ml-auto">
+            {skillContent.length.toLocaleString()}자
+          </span>
+        </div>
+
+        {skillEditorOpen && (
+          <div className="bn-subcard p-3.5 space-y-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              <label className="text-xs font-semibold text-[#9a9aa6] shrink-0">스킬 이름</label>
+              <input
+                type="text"
+                value={skillName}
+                onChange={(e) => setSkillName(e.target.value)}
+                placeholder="home-cafe-barista"
+                className="bn-input flex-1 min-w-[180px] px-3 py-1.5 text-sm"
+              />
+              <button
+                type="button"
+                onClick={handleSaveSkill}
+                className="bn-btn-accent px-4 py-1.5 text-xs font-bold shrink-0"
+              >
+                스킬 저장
+              </button>
+            </div>
+            <textarea
+              rows={14}
+              value={skillContent}
+              onChange={(e) => setSkillContent(e.target.value)}
+              placeholder="SKILL.md 또는 나만의 Gemini 바리스타 지침을 붙여넣으세요..."
+              className="bn-input w-full px-3 py-2.5 text-xs font-mono leading-relaxed resize-y"
+            />
+            <div className="flex items-center justify-between gap-2 flex-wrap text-xs text-[#8e8e98]">
+              <span>※ 하단 Dialed-In Tasting Notes에 새 원두 후기를 직접 추가해 저장하면 다음 레시피에 즉시 반영됩니다.</span>
+              <button
+                type="button"
+                onClick={handleSaveSkill}
+                className="bn-btn-accent px-4 py-2 text-xs font-bold shrink-0"
+              >
+                변경사항 저장
+              </button>
+            </div>
           </div>
         )}
       </section>

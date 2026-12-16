@@ -13,6 +13,7 @@ import {
   getRecipeGrindSpec
 } from '../utils/brewCalc';
 import { generateRealtimeAiRecipe } from '../utils/geminiRecipe';
+import { getBaristaSkillConfig } from '../utils/baristaSkill';
 import { getSavedGeminiApiKey } from '../utils/geminiVision';
 import type { BrewStep, SimMode } from '../types';
 import {
@@ -191,6 +192,7 @@ export const BrewTab: React.FC = () => {
     : state.prefs.machineDoseMap[activeMachine.id] != null;
 
   const hasGeminiKey = Boolean(getSavedGeminiApiKey());
+  const activeSkill = getBaristaSkillConfig();
   const currentContextKey = buildLiveContextKey({
     beanId: activeBean?.id,
     mode: s.mode,
@@ -236,7 +238,9 @@ export const BrewTab: React.FC = () => {
           grinder: activeGrinder,
           doseG: s.doseG,
           isIced: s.isIced,
+          isCampingMode: state.campingMode,
           baseRecipe,
+          recentLogs: state.logs,
           styleHint: aiStyleHint.trim() || undefined
         },
         key
@@ -913,6 +917,14 @@ export const BrewTab: React.FC = () => {
                 <IconSparkles size={13} />
                 <span>{isAiActive ? 'AI 실시간 맞춤 레시피 적용 중' : '실시간 원두·장비 맞춤 엔진'}</span>
               </span>
+              {activeSkill.enabled && (
+                <span
+                  className="text-[11px] font-semibold px-1.5 py-0.5 rounded-[2px] border text-[#d6d6de]"
+                  style={{ borderColor: 'var(--bn-accent-border)', background: 'var(--bn-surface)' }}
+                >
+                  스킬 · {activeSkill.name}
+                </span>
+              )}
               {isAiActive && activeRecipe.aiModel && (
                 <span
                   className="text-[11px] px-1.5 py-0.5 rounded-[2px] border text-[#b4b4be]"
@@ -936,6 +948,15 @@ export const BrewTab: React.FC = () => {
             </div>
             <div className="text-xs text-[#d6d6de] font-medium truncate">{liveAdapt.headline}</div>
           </div>
+          <button
+            type="button"
+            onClick={() => setTab('settings')}
+            className="bn-btn-ghost px-2 py-1 text-[11px] font-semibold shrink-0"
+            title="설정에서 AI 바리스타 스킬 편집"
+          >
+            <IconSettings size={12} />
+            <span>스킬 편집</span>
+          </button>
         </div>
 
         {/* Live auto-adapted bullets */}
@@ -958,9 +979,9 @@ export const BrewTab: React.FC = () => {
           <div className="space-y-2">
             <div className="flex items-center gap-1.5 flex-wrap">
               {[
-                { label: '균형 잡힌 맛', val: '' },
+                { label: activeSkill.enabled ? '스킬 기본 (바디·단맛)' : '균형 잡힌 맛', val: '' },
                 { label: '화사한 산미', val: '화사한 산미와 플로럴 아로마 강조' },
-                { label: '달콤·바디감', val: '풍부한 단맛과 묵직한 바디감 강조' },
+                { label: '달콤·묵직하게', val: '풍부한 단맛과 묵직한 바디감 극대화' },
                 { label: '깔끔·부드럽게', val: '쓴맛과 떫은맛을 줄이고 깔끔하고 부드럽게' }
               ].map((opt) => (
                 <button
@@ -984,10 +1005,10 @@ export const BrewTab: React.FC = () => {
                 <IconSparkles size={14} />
                 <span>
                   {aiLoading
-                    ? 'Gemini가 현재 조건 맞춤 레시피 설계 중...'
+                    ? '바리스타 스킬 기준으로 레시피 설계 중...'
                     : isAiActive
                       ? '현재 조건으로 AI 레시피 다시 생성'
-                      : 'Gemini AI 실시간 맞춤 레시피 생성'}
+                      : `${activeSkill.enabled ? `${activeSkill.name} ` : ''}AI 실시간 맞춤 레시피 생성`}
                 </span>
               </button>
 
@@ -1016,7 +1037,7 @@ export const BrewTab: React.FC = () => {
         {!hasGeminiKey && (
           <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
             <span className="text-xs text-[#9a9aa6]">
-              무료 Gemini API 키를 등록하면 원두·원두량·장비에 맞춘 AI 실시간 레시피를 바로 생성할 수 있습니다.
+              설정에서 무료 Gemini API 키를 등록하면 <strong>{activeSkill.name}</strong> 스킬 기준으로 실시간 맞춤 레시피를 바로 생성할 수 있습니다.
             </span>
             <button
               type="button"
@@ -1038,7 +1059,7 @@ export const BrewTab: React.FC = () => {
           </div>
         )}
 
-        {/* AI Barista Strategy & Tips */}
+        {/* AI Barista Strategy, Tips & Troubleshooting */}
         {isAiActive && (
           <div
             className="p-3 rounded border space-y-2 text-xs"
@@ -1058,6 +1079,26 @@ export const BrewTab: React.FC = () => {
                   <li key={idx}>{tip}</li>
                 ))}
               </ul>
+            )}
+            {(activeRecipe.aiTroubleshootBitter || activeRecipe.aiTroubleshootSour) && (
+              <div
+                className="pt-2 border-t space-y-1 text-[11px] text-[#b4b4be]"
+                style={{ borderColor: 'var(--bn-border)' }}
+              >
+                <div className="font-bold text-[#d6d6de]">바리스타 조정 팁 (트러블슈팅)</div>
+                {activeRecipe.aiTroubleshootBitter && (
+                  <div>
+                    <span className="text-[#9a9aa6] font-semibold">쓰거나 떫을 때: </span>
+                    {activeRecipe.aiTroubleshootBitter}
+                  </div>
+                )}
+                {activeRecipe.aiTroubleshootSour && (
+                  <div>
+                    <span className="text-[#9a9aa6] font-semibold">산미가 튀거나 밍밍할 때: </span>
+                    {activeRecipe.aiTroubleshootSour}
+                  </div>
+                )}
+              </div>
             )}
           </div>
         )}
