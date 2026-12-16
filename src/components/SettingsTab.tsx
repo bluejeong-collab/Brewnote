@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useBrew } from '../context/BrewContext';
 import { ACCENT_PRESETS, CURATED_PALETTE_SWATCHES } from '../data/defaults';
 import { computeCustomAccentTokens, normalizeHex } from '../utils/color';
@@ -15,7 +15,25 @@ import {
   resetBaristaSkillToDefault,
   saveBaristaSkillConfig
 } from '../utils/baristaSkill';
-import { IconArrowUpDown, IconBell, IconBook, IconDownload, IconSparkles, IconTent, IconUpload } from './Icons';
+import {
+  GIST_TOKEN_CREATE_URL,
+  clearGistSyncConfig,
+  getGistSyncConfig,
+  markLocalStateUpdated,
+  saveGistSyncConfig,
+  verifyAndDiscoverGist
+} from '../utils/gistSync';
+import {
+  IconArrowUpDown,
+  IconBell,
+  IconBook,
+  IconCloud,
+  IconDownload,
+  IconRefresh,
+  IconSparkles,
+  IconTent,
+  IconUpload
+} from './Icons';
 import type { FontSizeMode } from '../types';
 
 const FONT_SIZE_OPTIONS: Array<{ id: FontSizeMode; label: string; desc: string }> = [
@@ -23,6 +41,19 @@ const FONT_SIZE_OPTIONS: Array<{ id: FontSizeMode; label: string; desc: string }
   { id: 'large', label: '더 크게', desc: '한눈에 들어오는 큼직한 화면' },
   { id: 'xlarge', label: '최대 크기', desc: '추출 중 멀리서도 또렷하게' }
 ];
+
+function formatSyncTime(iso: string): string {
+  if (!iso) return '기록 없음';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('ko-KR', {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  });
+}
 
 export const SettingsTab: React.FC = () => {
   const {
@@ -36,7 +67,17 @@ export const SettingsTab: React.FC = () => {
     setModal,
     exportStateJson,
     importStateJson,
-    showToast
+    showToast,
+    gistConnected,
+    gistId,
+    gistAutoSync,
+    syncStatus,
+    lastSyncAt,
+    syncError,
+    skillSyncRevision,
+    refreshGistConfig,
+    scheduleAutoSync,
+    syncWithGist
   } = useBrew();
 
   const [hexDraft, setHexDraft] = useState(state.customAccentHex);
@@ -49,6 +90,18 @@ export const SettingsTab: React.FC = () => {
   const [keyTestMsg, setKeyTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // GitHub Gist Cloud Sync local form states
+  const [gistTokenInput, setGistTokenInput] = useState(() => getGistSyncConfig().token);
+  const [showGistToken, setShowGistToken] = useState(false);
+  const [gistIdInput, setGistIdInput] = useState(() => getGistSyncConfig().gistId);
+  const [testingGist, setTestingGist] = useState(false);
+  const [gistMsg, setGistMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [gistAdvancedOpen, setGistAdvancedOpen] = useState(false);
+
+  useEffect(() => {
+    setGistIdInput(gistId);
+  }, [gistId]);
+
   const initialSkill = getBaristaSkillConfig();
   const [skillEnabled, setSkillEnabled] = useState(initialSkill.enabled);
   const [skillName, setSkillName] = useState(initialSkill.name);
@@ -57,11 +110,88 @@ export const SettingsTab: React.FC = () => {
   const [skillEditorOpen, setSkillEditorOpen] = useState(false);
   const skillFileInputRef = useRef<HTMLInputElement | null>(null);
 
+  useEffect(() => {
+    if (skillSyncRevision === 0) return;
+    const latest = getBaristaSkillConfig();
+    setSkillEnabled(latest.enabled);
+    setSkillName(latest.name);
+    setSkillContent(latest.content);
+    setSkillCustomized(latest.isCustomized);
+  }, [skillSyncRevision]);
+
+  const handleConnectGist = async () => {
+    const cleanToken = gistTokenInput.trim();
+    if (!cleanToken) {
+      showToast('GitHub 개인 토큰(PAT)을 입력해 주세요');
+      return;
+    }
+    setTestingGist(true);
+    setGistMsg(null);
+    const res = await verifyAndDiscoverGist(cleanToken, gistIdInput.trim());
+    if (!res.ok) {
+      setTestingGist(false);
+      setGistMsg({ ok: false, text: `✕ ${res.error || 'GitHub 연결 실패'}` });
+      return;
+    }
+
+    saveGistSyncConfig({
+      token: cleanToken,
+      gistId: res.gistId || ''
+    });
+    setGistIdInput(res.gistId || '');
+    refreshGistConfig();
+
+    const synced = await syncWithGist('smart', true);
+    setTestingGist(false);
+    refreshGistConfig();
+
+    if (synced) {
+      const cfg = getGistSyncConfig();
+      setGistIdInput(cfg.gistId);
+      setGistMsg({
+        ok: true,
+        text: res.foundExisting
+          ? `✓ @${res.username || 'GitHub'} 연결 완료 · 기존 비공개 Gist를 찾아 데이터를 병합했습니다.`
+          : `✓ @${res.username || 'GitHub'} 연결 완료 · 새 비공개 Gist를 생성하고 현재 기기 데이터를 올렸습니다.`
+      });
+      showToast('GitHub Gist 클라우드 동기화 연결 완료');
+    } else {
+      setGistMsg({
+        ok: true,
+        text: `✓ @${res.username || 'GitHub'} 토큰이 저장되었습니다. 아래 버튼으로 동기화를 실행해 주세요.`
+      });
+    }
+  };
+
+  const handleToggleAutoSync = () => {
+    const next = !gistAutoSync;
+    saveGistSyncConfig({ autoSync: next });
+    refreshGistConfig();
+    showToast(next ? '자동 클라우드 동기화 ON (앱 시작 시 확인 · 변경 시 자동 업로드)' : '자동 클라우드 동기화 OFF (수동 버튼으로만 동기화)');
+  };
+
+  const handleSaveManualGistId = () => {
+    saveGistSyncConfig({ gistId: gistIdInput.trim() });
+    refreshGistConfig();
+    showToast(gistIdInput.trim() ? 'Gist ID를 저장했습니다' : 'Gist ID를 비웠습니다 (다음 동기화 시 자동 탐색)');
+  };
+
+  const handleDisconnectGist = () => {
+    clearGistSyncConfig();
+    setGistTokenInput('');
+    setGistIdInput('');
+    setGistMsg(null);
+    refreshGistConfig();
+    showToast('이 기기의 클라우드 동기화 연결을 해제했습니다 (로컬 데이터는 유지됩니다)');
+  };
+
   const handleToggleSkillEnabled = () => {
     const next = !skillEnabled;
     setSkillEnabled(next);
     const saved = saveBaristaSkillConfig({ enabled: next, name: skillName, content: skillContent });
     setSkillCustomized(saved.isCustomized);
+    markLocalStateUpdated();
+    scheduleAutoSync();
     showToast(next ? `AI 바리스타 스킬(${saved.name}) 적용 ON` : 'AI 바리스타 커스텀 스킬 적용 OFF');
   };
 
@@ -70,6 +200,8 @@ export const SettingsTab: React.FC = () => {
     setSkillName(saved.name);
     setSkillContent(saved.content);
     setSkillCustomized(saved.isCustomized);
+    markLocalStateUpdated();
+    scheduleAutoSync();
     showToast(`커스텀 AI 스킬(${saved.name})이 저장되었습니다`);
   };
 
@@ -79,6 +211,8 @@ export const SettingsTab: React.FC = () => {
     setSkillName(def.name);
     setSkillContent(def.content);
     setSkillCustomized(def.isCustomized);
+    markLocalStateUpdated();
+    scheduleAutoSync();
     showToast('기본 스킬(home-cafe-barista) 원본으로 복원했습니다');
   };
 
@@ -100,6 +234,8 @@ export const SettingsTab: React.FC = () => {
       setSkillContent(saved.content);
       setSkillCustomized(saved.isCustomized);
       setSkillEditorOpen(true);
+      markLocalStateUpdated();
+      scheduleAutoSync();
       showToast(`스킬 파일(${saved.name})을 불러와 저장했습니다`);
     };
     reader.readAsText(file);
@@ -200,9 +336,187 @@ export const SettingsTab: React.FC = () => {
         <div className="text-xs uppercase tracking-[0.14em] text-[#8e8e98] font-semibold">SETTINGS</div>
         <h1 className="text-xl font-bold text-[#f5f5f3] mt-1">앱 설정</h1>
         <p className="text-sm text-[#9a9aa6] mt-0.5">
-          글자 크기, 강조색상, 캠핑 장비, 알림음, 데이터 백업을 한곳에서 관리합니다.
+          PC ↔ 핸드폰 클라우드 동기화, 글자 크기, 강조색상, 캠핑 장비, AI 연동을 한곳에서 관리합니다.
         </p>
       </div>
+
+      {/* 0. GitHub Gist Free Cloud Sync */}
+      <section className="bn-card p-5 space-y-4">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="min-w-[240px] flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <IconCloud size={16} />
+              <h2 className="text-base font-bold text-[#f5f5f3]">클라우드 동기화 (GitHub Gist · 무료)</h2>
+              <span
+                className="text-xs font-semibold px-2 py-0.5 rounded-[2px] border"
+                style={{
+                  borderColor: gistConnected ? 'rgba(99, 176, 125, 0.45)' : 'var(--bn-border)',
+                  background: gistConnected ? 'var(--bn-sage-soft)' : 'transparent',
+                  color: gistConnected ? 'var(--bn-sage)' : 'var(--bn-muted)'
+                }}
+              >
+                {syncStatus === 'syncing' ? '동기화 중…' : gistConnected ? '연결됨' : '미설정'}
+              </span>
+            </div>
+            <p className="text-sm text-[#8e8e98] mt-1 leading-relaxed">
+              PC와 핸드폰(갤럭시 Z 폴드8)에서 <strong>같은 GitHub 토큰</strong>만 입력하면 본인 계정의 <strong>비공개(Secret) Gist</strong>를 자동 탐색해 원두·장비·레시피·추출 기록·설정·AI 바리스타 스킬을 자동 동기화합니다.
+            </p>
+            <p className="text-xs text-[#6f6f7b] mt-1">
+              ※ GitHub 토큰과 Gemini API 키는 이 기기 브라우저에만 저장되며 클라우드 Gist에는 절대 올라가지 않습니다.
+            </p>
+          </div>
+          <a
+            href={GIST_TOKEN_CREATE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold no-underline shrink-0"
+          >
+            10초 무료 토큰 발급 ↗
+          </a>
+        </div>
+
+        {/* Token Input Row */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[200px]">
+            <input
+              type={showGistToken ? 'text' : 'password'}
+              value={gistTokenInput}
+              onChange={(e) => setGistTokenInput(e.target.value)}
+              placeholder="ghp_... (gist 권한 토큰)"
+              autoComplete="off"
+              className="bn-input w-full px-3 py-2.5 pr-12 text-sm font-mono"
+            />
+            <button
+              type="button"
+              onClick={() => setShowGistToken((v) => !v)}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-[#9a9aa6] hover:text-[#f5f5f3] px-1.5 py-1 cursor-pointer"
+            >
+              {showGistToken ? '숨김' : '보기'}
+            </button>
+          </div>
+          <button
+            type="button"
+            disabled={testingGist || syncStatus === 'syncing'}
+            onClick={() => void handleConnectGist()}
+            className="bn-btn-accent px-4 py-2.5 text-sm shrink-0"
+          >
+            {testingGist ? '연결 확인 중...' : '연결 테스트 · 저장'}
+          </button>
+        </div>
+
+        {(gistMsg || syncError) && (
+          <div
+            className="text-xs font-medium"
+            style={{
+              color: syncError ? 'var(--bn-warn)' : gistMsg?.ok ? 'var(--bn-sage)' : 'var(--bn-warn)'
+            }}
+          >
+            {syncError ? `✕ 동기화 오류: ${syncError}` : gistMsg?.text}
+          </div>
+        )}
+
+        {/* Connected Controls */}
+        {gistConnected ? (
+          <div className="bn-subcard p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#f5f5f3]">자동 동기화</div>
+                <div className="text-xs text-[#8e8e98] mt-0.5">
+                  앱 시작 시 최신 상태 자동 병합 · 원두/기록 변경 시 2.5초 후 자동 업로드
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleToggleAutoSync}
+                className={`px-3.5 py-1.5 text-xs font-bold shrink-0 ${gistAutoSync ? 'bn-btn-accent' : 'bn-pill'}`}
+              >
+                {gistAutoSync ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/[0.06]">
+              <button
+                type="button"
+                disabled={syncStatus === 'syncing'}
+                onClick={() => void syncWithGist('smart')}
+                className="bn-btn-accent px-3.5 py-2 text-xs font-bold"
+              >
+                <IconRefresh size={13} className={syncStatus === 'syncing' ? 'animate-spin' : undefined} />
+                <span>{syncStatus === 'syncing' ? '동기화 중...' : '지금 동기화 (스마트 병합)'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={syncStatus === 'syncing'}
+                onClick={() => void syncWithGist('push')}
+                className="bn-btn-ghost px-3 py-2 text-xs font-semibold"
+              >
+                <IconUpload size={13} />
+                <span>이 기기 → 클라우드 올리기</span>
+              </button>
+              <button
+                type="button"
+                disabled={syncStatus === 'syncing'}
+                onClick={() => void syncWithGist('pull')}
+                className="bn-btn-ghost px-3 py-2 text-xs font-semibold"
+              >
+                <IconDownload size={13} />
+                <span>클라우드 → 이 기기 내려받기</span>
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 flex-wrap pt-1 text-xs text-[#8e8e98]">
+              <span>
+                마지막 동기화: <strong className="text-[#d4d4dc] tabular">{formatSyncTime(lastSyncAt)}</strong> · 현재 원두{' '}
+                <strong className="text-[#d4d4dc] tabular">{state.beans.length}개</strong> · 기록{' '}
+                <strong className="text-[#d4d4dc] tabular">{state.logs.length}건</strong>
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setGistAdvancedOpen((v) => !v)}
+                  className="text-xs text-[#9a9aa6] hover:text-[#f5f5f3] underline cursor-pointer"
+                >
+                  {gistAdvancedOpen ? '고급 설정 접기' : 'Gist ID 설정'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDisconnectGist}
+                  className="bn-btn-ghost px-2.5 py-1 text-xs text-[#e03e36]"
+                >
+                  연결 해제
+                </button>
+              </div>
+            </div>
+
+            {gistAdvancedOpen && (
+              <div className="pt-2 border-t border-white/[0.06] flex flex-wrap items-center gap-2">
+                <label className="text-xs text-[#9a9aa6] shrink-0">연결된 Gist ID</label>
+                <input
+                  type="text"
+                  value={gistIdInput}
+                  onChange={(e) => setGistIdInput(e.target.value)}
+                  placeholder="비워두면 자동 탐색"
+                  className="bn-input flex-1 min-w-[200px] px-2.5 py-1.5 text-xs font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveManualGistId}
+                  className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold shrink-0"
+                >
+                  ID 저장
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="bn-subcard p-3.5 text-xs text-[#9a9aa6] space-y-1 leading-relaxed">
+            <div className="font-semibold text-[#d4d4dc]">빠른 연결 순서 (1분 완료)</div>
+            <div>1. 우측 상단 <strong>10초 무료 토큰 발급 ↗</strong> 클릭 → GitHub 로그인 → <code>gist</code> 체크 확인 후 맨 아래 <strong>Generate token</strong> 클릭</div>
+            <div>2. 생성된 <code>ghp_...</code> 토큰을 복사해 PC에 붙여넣고 <strong>연결 테스트 · 저장</strong> 클릭</div>
+            <div>3. 핸드폰(폴드8)에서도 같은 토큰을 붙여넣고 <strong>연결 테스트 · 저장</strong>을 누르면 PC와 자동으로 합쳐집니다.</div>
+          </div>
+        )}
+      </section>
 
       {/* 1. Font Size */}
       <section className="bn-card p-5 space-y-3.5">

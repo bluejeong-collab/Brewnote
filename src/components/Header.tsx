@@ -1,6 +1,6 @@
 import React from 'react';
 import { useBrew } from '../context/BrewContext';
-import { IconTent } from './Icons';
+import { IconCloud, IconRefresh, IconTent } from './Icons';
 import type { SimMode, TabId } from '../types';
 
 const NAV_TABS: Array<{ id: TabId; label: string }> = [
@@ -46,7 +46,14 @@ export const FoldPreviewBar: React.FC = () => {
 };
 
 export const Header: React.FC = () => {
-  const { state, setTab, toggleCampingMode } = useBrew();
+  const { state, setTab, toggleCampingMode, gistConnected, syncStatus, lastSyncAt, syncWithGist } = useBrew();
+
+  const syncTitle =
+    syncStatus === 'syncing'
+      ? '클라우드 동기화 진행 중...'
+      : lastSyncAt
+        ? `클라우드 동기화 (마지막: ${new Date(lastSyncAt).toLocaleString('ko-KR')})`
+        : '클라우드 지금 동기화 (스마트 병합)';
 
   return (
     <header
@@ -94,6 +101,36 @@ export const Header: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {gistConnected && (
+            <button
+              type="button"
+              disabled={syncStatus === 'syncing'}
+              onClick={() => void syncWithGist('smart')}
+              title={syncTitle}
+              className="bn-btn-ghost px-2.5 py-1.5 text-xs"
+              style={{
+                borderColor:
+                  syncStatus === 'error'
+                    ? 'var(--bn-warn)'
+                    : syncStatus === 'ok'
+                      ? 'rgba(99, 176, 125, 0.45)'
+                      : undefined,
+                color:
+                  syncStatus === 'error'
+                    ? 'var(--bn-warn)'
+                    : syncStatus === 'ok'
+                      ? 'var(--bn-sage)'
+                      : undefined
+              }}
+            >
+              {syncStatus === 'syncing' ? (
+                <IconRefresh size={13} className="animate-spin" />
+              ) : (
+                <IconCloud size={14} />
+              )}
+              <span>{syncStatus === 'syncing' ? '동기화…' : syncStatus === 'error' ? '동기화 오류' : '동기화'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={toggleCampingMode}

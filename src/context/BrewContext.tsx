@@ -34,6 +34,19 @@ import {
 } from '../utils/brewCalc';
 import { normalizeHex } from '../utils/color';
 import { playChime, releaseScreenWakeLock, requestScreenWakeLock } from '../utils/audio';
+import {
+  applyRemotePayloadFull,
+  buildSyncPayload,
+  getGistSyncConfig,
+  markLocalStateUpdated,
+  mergeStatesSmart,
+  pullPayloadFromGist,
+  pushStateToGist,
+  saveGistSyncConfig
+} from '../utils/gistSync';
+
+export type GistSyncStatus = 'idle' | 'syncing' | 'ok' | 'error';
+export type GistSyncMode = 'smart' | 'push' | 'pull';
 
 interface BrewContextValue {
   state: AppState;
@@ -137,6 +150,18 @@ interface BrewContextValue {
   // Data export / import
   exportStateJson: () => string;
   importStateJson: (rawJson: string) => boolean;
+
+  // GitHub Gist Cloud Sync
+  gistConnected: boolean;
+  gistId: string;
+  gistAutoSync: boolean;
+  syncStatus: GistSyncStatus;
+  lastSyncAt: string;
+  syncError: string | null;
+  skillSyncRevision: number;
+  refreshGistConfig: () => void;
+  scheduleAutoSync: () => void;
+  syncWithGist: (mode?: GistSyncMode, silent?: boolean) => Promise<boolean>;
 }
 
 const BrewContext = createContext<BrewContextValue | null>(null);
@@ -319,14 +344,46 @@ function applyBeanDialInMut(draft: AppState, bean: Bean): boolean {
   return true;
 }
 
+function getSyncFingerprint(s: AppState): string {
+  return JSON.stringify({
+    accent: s.accent,
+    customAccentHex: s.customAccentHex,
+    fontSize: s.fontSize,
+    soundOn: s.soundOn,
+    campingMode: s.campingMode,
+    campingDrippers: s.campingDrippers,
+    campingPourMethods: s.campingPourMethods,
+    prefs: s.prefs,
+    beans: s.beans,
+    grinders: s.grinders,
+    machines: s.machines,
+    recipes: s.recipes,
+    logs: s.logs
+  });
+}
+
 export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<AppState>(() => loadState());
   const [modal, setModal] = useState<ActiveModal>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [mobileTimerOpen, setMobileTimerOpen] = useState(false);
 
+  const initialSyncCfg = getGistSyncConfig();
+  const [gistConnected, setGistConnected] = useState<boolean>(() => Boolean(initialSyncCfg.token));
+  const [gistId, setGistId] = useState<string>(() => initialSyncCfg.gistId);
+  const [gistAutoSync, setGistAutoSync] = useState<boolean>(() => initialSyncCfg.autoSync);
+  const [syncStatus, setSyncStatus] = useState<GistSyncStatus>('idle');
+  const [lastSyncAt, setLastSyncAt] = useState<string>(() => initialSyncCfg.lastSyncAt);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [skillSyncRevision, setSkillSyncRevision] = useState<number>(0);
+
+  const stateRef = useRef<AppState>(state);
+  stateRef.current = state;
+
   const toastTimerRef = useRef<number | null>(null);
   const lastBeepStepRef = useRef<number>(-1);
+  const autoSyncTimerRef = useRef<number | null>(null);
+  const syncInFlightRef = useRef<boolean>(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -334,14 +391,172 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
   }, []);
 
-  const updateState = useCallback((mutator: (draft: AppState) => void) => {
-    setState((prev) => {
-      const draft = structuredClone(prev);
-      mutator(draft);
-      saveState(draft);
-      return draft;
-    });
+  const refreshGistConfig = useCallback(() => {
+    const cfg = getGistSyncConfig();
+    setGistConnected(Boolean(cfg.token));
+    setGistId(cfg.gistId);
+    setGistAutoSync(cfg.autoSync);
+    setLastSyncAt(cfg.lastSyncAt);
+    if (!cfg.token) {
+      setSyncStatus('idle');
+      setSyncError(null);
+    }
   }, []);
+
+  const syncWithGist = useCallback(
+    async (mode: GistSyncMode = 'smart', silent = false): Promise<boolean> => {
+      const cfg = getGistSyncConfig();
+      if (!cfg.token) {
+        if (!silent) showToast('먼저 설정에서 GitHub 토큰을 연결해 주세요');
+        return false;
+      }
+      if (syncInFlightRef.current) return false;
+      syncInFlightRef.current = true;
+      setSyncStatus('syncing');
+      setSyncError(null);
+
+      try {
+        const current = stateRef.current;
+
+        if (mode === 'push') {
+          const res = await pushStateToGist(current);
+          setGistId(res.gistId);
+          setLastSyncAt(res.updatedAt);
+          setGistConnected(true);
+          setSyncStatus('ok');
+          if (!silent) {
+            showToast(res.created ? '클라우드(비공개 Gist) 생성 및 업로드 완료' : '클라우드로 현재 기기 데이터를 올렸습니다');
+          }
+          return true;
+        }
+
+        if (mode === 'pull') {
+          const pulled = await pullPayloadFromGist();
+          if (!pulled) {
+            setSyncStatus('idle');
+            if (!silent) showToast('클라우드에 저장된 동기화 데이터가 아직 없습니다');
+            return false;
+          }
+          const next = applyRemotePayloadFull(current, pulled.payload);
+          saveState(next);
+          stateRef.current = next;
+          setState(next);
+          const now = new Date().toISOString();
+          saveGistSyncConfig({ gistId: pulled.gistId, lastSyncAt: now, localUpdatedAt: pulled.payload.updatedAt || now });
+          setGistId(pulled.gistId);
+          setLastSyncAt(now);
+          setSyncStatus('ok');
+          setSkillSyncRevision((r) => r + 1);
+          if (!silent) showToast(`클라우드 데이터를 내려받았습니다 (원두 ${next.beans.length}개)`);
+          return true;
+        }
+
+        // smart: 클라우드 확인 -> 없으면 최초 업로드, 있으면 양쪽 데이터 병합 후 변경 시 재업로드
+        const pulled = await pullPayloadFromGist();
+        if (!pulled) {
+          const created = await pushStateToGist(current);
+          setGistId(created.gistId);
+          setLastSyncAt(created.updatedAt);
+          setGistConnected(true);
+          setSyncStatus('ok');
+          if (!silent) showToast('클라우드 비공개 Gist를 생성하고 데이터를 올렸습니다');
+          return true;
+        }
+
+        const merged = mergeStatesSmart(current, pulled.payload, cfg.localUpdatedAt);
+        const mergedFp = getSyncFingerprint(merged);
+        const localFp = getSyncFingerprint(current);
+        const remoteRefState = mergeAndMigrateState({
+          ...current,
+          ...pulled.payload.appState,
+          tab: current.tab,
+          brewStep: current.brewStep,
+          simMode: current.simMode,
+          gearSubTab: current.gearSubTab
+        });
+        const remoteFp = getSyncFingerprint(remoteRefState);
+        const currentSkill = buildSyncPayload(merged).baristaSkill;
+        const skillChangedFromRemote =
+          Boolean(currentSkill?.content) &&
+          (currentSkill?.content !== pulled.payload.baristaSkill?.content ||
+            currentSkill?.enabled !== pulled.payload.baristaSkill?.enabled ||
+            currentSkill?.name !== pulled.payload.baristaSkill?.name);
+
+        if (mergedFp !== localFp) {
+          saveState(merged);
+          stateRef.current = merged;
+          setState(merged);
+        }
+        setSkillSyncRevision((r) => r + 1);
+
+        if (mergedFp !== remoteFp || skillChangedFromRemote) {
+          const pushed = await pushStateToGist(merged, cfg.token, pulled.gistId);
+          setGistId(pushed.gistId);
+          setLastSyncAt(pushed.updatedAt);
+          setSyncStatus('ok');
+          if (!silent) showToast(`클라우드 동기화 완료 · 원두 ${merged.beans.length}개 · 기록 ${merged.logs.length}건`);
+          return true;
+        }
+
+        const now = new Date().toISOString();
+        saveGistSyncConfig({ gistId: pulled.gistId, lastSyncAt: now, localUpdatedAt: pulled.payload.updatedAt || now });
+        setGistId(pulled.gistId);
+        setLastSyncAt(now);
+        setSyncStatus('ok');
+        if (!silent) showToast(`클라우드 최신 상태와 동기화 완료 (원두 ${merged.beans.length}개)`);
+        return true;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : '클라우드 동기화 실패';
+        setSyncStatus('error');
+        setSyncError(msg);
+        if (!silent) showToast(`동기화 오류: ${msg}`);
+        return false;
+      } finally {
+        syncInFlightRef.current = false;
+      }
+    },
+    [showToast]
+  );
+
+  const scheduleAutoSync = useCallback(() => {
+    const cfg = getGistSyncConfig();
+    if (!cfg.token || !cfg.autoSync) return;
+    if (autoSyncTimerRef.current) window.clearTimeout(autoSyncTimerRef.current);
+    autoSyncTimerRef.current = window.setTimeout(() => {
+      autoSyncTimerRef.current = null;
+      void syncWithGist('push', true);
+    }, 2500);
+  }, [syncWithGist]);
+
+  // 앱 최초 시작 시 자동 동기화 (다른 기기에서 추가/수정한 원두·기록 자동 반영)
+  useEffect(() => {
+    const cfg = getGistSyncConfig();
+    if (cfg.token && cfg.autoSync) {
+      void syncWithGist('smart', true);
+    }
+    return () => {
+      if (autoSyncTimerRef.current) window.clearTimeout(autoSyncTimerRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const updateState = useCallback(
+    (mutator: (draft: AppState) => void) => {
+      setState((prev) => {
+        const prevFp = getSyncFingerprint(prev);
+        const draft = structuredClone(prev);
+        mutator(draft);
+        saveState(draft);
+        stateRef.current = draft;
+        if (getSyncFingerprint(draft) !== prevFp) {
+          markLocalStateUpdated();
+          scheduleAutoSync();
+        }
+        return draft;
+      });
+    },
+    [scheduleAutoSync]
+  );
 
   // Timer interval + Wake Lock + Step Audio
   useEffect(() => {
@@ -1361,14 +1576,28 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const parsed = JSON.parse(rawJson);
         const migrated = mergeAndMigrateState(parsed);
         saveState(migrated);
+        stateRef.current = migrated;
         setState(migrated);
+        markLocalStateUpdated();
+        scheduleAutoSync();
         showToast('백업 데이터를 성공적으로 복원했습니다');
         return true;
       } catch {
         showToast('올바른 JSON 백업 파일이 아닙니다');
         return false;
       }
-    }
+    },
+
+    gistConnected,
+    gistId,
+    gistAutoSync,
+    syncStatus,
+    lastSyncAt,
+    syncError,
+    skillSyncRevision,
+    refreshGistConfig,
+    scheduleAutoSync,
+    syncWithGist
   };
 
   return <BrewContext.Provider value={value}>{children}</BrewContext.Provider>;
