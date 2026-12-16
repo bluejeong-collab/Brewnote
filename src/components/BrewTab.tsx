@@ -413,18 +413,30 @@ export const BrewTab: React.FC = () => {
     }
   };
 
-  // Compact selected values displayed directly inside the top 6 step buttons
-  const stepSelectedValues: Record<BrewStep, string> = {
-    1: `${compactBeanName(activeBean?.name)} · ${s.doseG}g`,
-    2: `${isDrip ? '브루잉' : '에스프레소'} · ${s.isIced ? 'ICE' : 'HOT'}`,
-    3: `${isDrip ? activeDripper.name : compactGearName(activeMachine.name)} · ${compactGearName(activeGrinder.name)}`,
-    4: isAiActive ? 'AI 맞춤' : activeRecipe.title,
-    5: `${s.tempC}°C · ${formatGrinderVal(activeGrinder, s.grinderValue)}`,
-    6: s.timerRunning
-      ? fmtTime(s.elapsedSec)
-      : isDrip
-        ? `${totalWaterMl}ml`
-        : `${fmtNum(targetYieldG, 0)}g`
+  // Clear, high-contrast selected values displayed inside the top 6 step buttons
+  const stepSelectedDisplay: Record<BrewStep, { main: string; sub?: string }> = {
+    1: { main: compactBeanName(activeBean?.name), sub: `${s.doseG}g` },
+    2: { main: isDrip ? '브루잉' : '에스프레소', sub: s.isIced ? 'ICE' : 'HOT' },
+    3: {
+      main: isDrip ? activeDripper.name : compactGearName(activeMachine.name),
+      sub: compactGearName(activeGrinder.name)
+    },
+    4: {
+      main: isAiActive ? 'AI 실시간 맞춤' : activeRecipe.title,
+      sub: `1:${fmtNum(s.ratio, 1)}`
+    },
+    5: {
+      main: `${s.tempC}°C`,
+      sub: formatGrinderVal(activeGrinder, s.grinderValue)
+    },
+    6: {
+      main: s.timerRunning
+        ? fmtTime(s.elapsedSec)
+        : isDrip
+          ? `${totalWaterMl}ml`
+          : `${fmtNum(targetYieldG, 0)}g`,
+      sub: isDrip && dripSched ? fmtTime(dripSched.totalSec) : `${activeRecipe.targetMinSec || 25}~${activeRecipe.targetMaxSec || 32}s`
+    }
   };
 
   // --- STEP 01: BEAN & DOSE SELECTION ---
@@ -1795,9 +1807,9 @@ export const BrewTab: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Top 6-Step Progress Bar with Live Compact Selected Values per Step */}
+      {/* Top 6-Step Progress Bar with Clear, High-Contrast Selected Values */}
       <div className="bn-card p-2.5 sm:p-3">
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+        <div className="bn-step-grid">
           {STEP_META.map((item) => {
             const isActive = isUnfolded
               ? spread === 1
@@ -1809,31 +1821,66 @@ export const BrewTab: React.FC = () => {
             const isPast = isUnfolded
               ? (spread === 2 && item.id <= 2) || (spread === 3 && item.id <= 4)
               : item.id < step;
+            const val = stepSelectedDisplay[item.id];
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => goStep(item.id)}
-                className="px-2 py-2 rounded text-left transition cursor-pointer border min-w-0 space-y-0.5"
+                className="px-2.5 py-2.5 rounded text-left transition cursor-pointer border min-w-0 flex flex-col justify-between gap-1.5"
                 style={{
-                  borderColor: isActive ? 'var(--bn-accent)' : 'var(--bn-border)',
-                  background: isActive ? 'var(--bn-accent-soft)' : 'transparent'
+                  borderColor: isActive
+                    ? 'var(--bn-accent)'
+                    : isPast
+                      ? 'var(--bn-border-strong)'
+                      : 'var(--bn-border)',
+                  borderLeftWidth: isActive ? '3px' : '1px',
+                  background: isActive ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)'
                 }}
               >
-                <div
-                  className="flex items-center gap-1 text-[10px] font-bold leading-none"
-                  style={{ color: isActive ? 'var(--bn-accent)' : 'var(--bn-muted)' }}
-                >
-                  <span className="tabular">{item.num}</span>
-                  <span className="truncate">{item.short}</span>
+                <div className="flex items-center justify-between gap-1.5 min-w-0">
+                  <div className="flex items-center gap-1 min-w-0">
+                    <span
+                      className="text-[10px] font-bold tabular leading-none px-1 py-0.5 rounded-[2px] border shrink-0"
+                      style={{
+                        borderColor: isActive
+                          ? 'var(--bn-accent)'
+                          : isPast
+                            ? 'rgba(99, 176, 125, 0.45)'
+                            : 'var(--bn-border)',
+                        color: isActive ? 'var(--bn-accent)' : isPast ? 'var(--bn-sage)' : 'var(--bn-muted)'
+                      }}
+                    >
+                      {isPast ? '✓' : item.num}
+                    </span>
+                    <span
+                      className="text-[11px] font-semibold truncate"
+                      style={{ color: isActive ? 'var(--bn-accent)' : '#9a9aa6' }}
+                    >
+                      {item.short}
+                    </span>
+                  </div>
+                  {val.sub && (
+                    <span
+                      className="text-[11px] font-bold tabular px-1.5 py-0.5 rounded-[2px] border shrink-0 leading-none"
+                      style={{
+                        borderColor: isActive ? 'var(--bn-accent-border)' : 'var(--bn-border)',
+                        background: 'var(--bn-surface)',
+                        color: isActive ? 'var(--bn-accent)' : '#d6d6de'
+                      }}
+                    >
+                      {val.sub}
+                    </span>
+                  )}
                 </div>
+
                 <div
-                  className="text-xs font-semibold truncate leading-tight"
+                  className="text-[13px] sm:text-sm font-bold truncate leading-snug"
                   style={{
-                    color: isActive || isPast ? 'var(--bn-ink)' : '#c2c2cc'
+                    color: isActive || isPast ? '#f5f5f3' : '#d2d2dc'
                   }}
                 >
-                  {stepSelectedValues[item.id]}
+                  {val.main}
                 </div>
               </button>
             );
