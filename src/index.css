@@ -250,6 +250,7 @@ input[type="range"].bn-range::-webkit-slider-thumb {
   min-height: 100vh;
   background: var(--bn-bg);
   position: relative;
+  overflow-x: clip;
   transition: max-width 0.25s ease;
 }
 
@@ -288,8 +289,14 @@ input[type="range"].bn-range::-webkit-slider-thumb {
 }
 .bn-step-spread {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
+  width: 100%;
+  max-width: 100%;
+}
+.bn-step-spread > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 @media (min-width: 680px) {
@@ -318,7 +325,7 @@ input[type="range"].bn-range::-webkit-slider-thumb {
   bottom: 0;
 }
 .bn-shell.sim-folded .bn-step-spread {
-  grid-template-columns: 1fr !important;
+  grid-template-columns: minmax(0, 1fr) !important;
   gap: 14px !important;
 }
 .bn-shell.sim-folded .bn-main-pad {
@@ -327,7 +334,7 @@ input[type="range"].bn-range::-webkit-slider-thumb {
 .bn-shell.sim-folded .bn-grid-2,
 .bn-shell.sim-folded .sm\:grid-cols-2,
 .bn-shell.sim-folded .md\:grid-cols-2 {
-  grid-template-columns: 1fr !important;
+  grid-template-columns: minmax(0, 1fr) !important;
 }
 .bn-shell.sim-folded main,
 .bn-shell.sim-folded section,
@@ -386,7 +393,9 @@ input[type="range"].bn-range::-webkit-slider-thumb {
   pointer-events: none;
   transition: all 0.22s ease;
   z-index: 60;
-  white-space: nowrap;
+  max-width: calc(100vw - 28px);
+  white-space: normal;
+  text-align: center;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
 }
 .bn-toast.show {

@@ -55,11 +55,11 @@ export const TimerPanel: React.FC = () => {
   const bypassMl = !isDrip ? activeRecipe.bypassWaterMl || 0 : 0;
 
   return (
-    <div className="space-y-4">
-      <section className="bn-card p-4 sm:p-5 space-y-4">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
+    <div className="space-y-4 min-w-0 max-w-full">
+      <section className="bn-card p-4 sm:p-5 space-y-4 min-w-0 max-w-full overflow-hidden">
+        <div className="flex items-start justify-between gap-2 min-w-0">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 min-w-0">
               <span
                 className="text-xs font-bold px-2 py-0.5 rounded-[2px] tabular border shrink-0"
                 style={{
@@ -84,7 +84,7 @@ export const TimerPanel: React.FC = () => {
                 </span>
               )}
             </div>
-            <div className="text-xs text-[#9a9aa6] mt-1 truncate">
+            <div className="text-xs text-[#9a9aa6] mt-1 leading-relaxed break-words">
               {activeBean?.name || '원두 미선택'} · {s.doseG}g · {s.tempC}°C ·{' '}
               {isDrip
                 ? `${activeDripper.name}${s.pourMethod === 'simpledrip' ? ' + SimpleDrip' : ''}`
@@ -275,11 +275,11 @@ export const TimerPanel: React.FC = () => {
         )}
 
         {/* Line Controls */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
             onClick={startOrPauseTimer}
-            className="bn-btn-accent flex-1 py-3.5 text-base font-bold"
+            className="bn-btn-accent flex-1 min-w-[130px] py-3.5 text-base font-bold"
           >
             {s.timerRunning ? <IconPause size={16} /> : <IconPlay size={16} />}
             <span>{s.timerRunning ? '일시정지' : s.elapsedSec > 0 ? '계속하기' : '추출 시작'}</span>
@@ -289,7 +289,7 @@ export const TimerPanel: React.FC = () => {
             <button
               type="button"
               onClick={markPreInfusion}
-              className="bn-btn-ghost px-3.5 py-3.5 text-sm font-semibold shrink-0"
+              className="bn-btn-ghost px-3 py-3.5 text-sm font-semibold shrink-0"
               title="첫 방울이 떨어진 시점을 기록합니다"
             >
               <IconDroplet size={15} />
@@ -300,7 +300,7 @@ export const TimerPanel: React.FC = () => {
           <button
             type="button"
             onClick={finishBrew}
-            className="bn-btn-ghost px-4 py-3.5 text-sm font-semibold shrink-0"
+            className="bn-btn-ghost px-3.5 py-3.5 text-sm font-semibold shrink-0"
           >
             <IconCheck size={15} />
             <span>완료</span>
@@ -309,7 +309,7 @@ export const TimerPanel: React.FC = () => {
           <button
             type="button"
             onClick={resetTimer}
-            className="bn-btn-ghost px-3.5 py-3.5 text-sm shrink-0"
+            className="bn-btn-ghost px-3 py-3.5 text-sm shrink-0"
             title="타이머 초기화"
             aria-label="타이머 초기화"
           >
@@ -319,14 +319,14 @@ export const TimerPanel: React.FC = () => {
 
         {/* Espresso Actual Yield */}
         {!isDrip && (
-          <div className="bn-subcard px-3.5 py-3 flex items-center justify-between gap-2">
-            <div>
+          <div className="bn-subcard px-3.5 py-3 flex items-center justify-between gap-2 flex-wrap">
+            <div className="min-w-0">
               <div className="text-sm font-semibold text-[#e4e4ec]">실제 추출량 (Yield)</div>
               <div className="text-xs text-[#9a9aa6]">
                 실제 비율 1:{fmtNum(s.actualYieldG / Math.max(1, s.doseG), 2)}
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setActualYieldG(Math.max(5, +(s.actualYieldG - 1).toFixed(1)))}
@@ -339,7 +339,7 @@ export const TimerPanel: React.FC = () => {
                 step="0.5"
                 value={s.actualYieldG}
                 onChange={(e) => setActualYieldG(Math.max(1, Number(e.target.value) || 0))}
-                className="bn-input w-20 text-center text-base font-bold tabular py-1.5"
+                className="bn-input w-16 text-center text-base font-bold tabular py-1.5"
               />
               <span className="text-sm text-[#9a9aa6]">g</span>
               <button
@@ -355,16 +355,16 @@ export const TimerPanel: React.FC = () => {
 
         {/* Full Step Timeline */}
         {isDrip && sched && sched.steps.length > 0 && (
-          <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--bn-border)' }}>
+          <div className="space-y-2 pt-2 border-t min-w-0" style={{ borderColor: 'var(--bn-border)' }}>
             <div className="text-xs font-semibold text-[#9a9aa6] uppercase tracking-wider">전체 푸어 타임라인</div>
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 min-w-0">
               {sched.steps.map((st, idx) => {
                 const isCur = curDripStepIdx === idx;
                 const isDone = s.elapsedSec >= st.endSec;
                 return (
                   <div
                     key={idx}
-                    className="flex items-center justify-between gap-2 px-3 py-2.5 rounded text-sm transition"
+                    className="flex items-start justify-between gap-2 px-3 py-2.5 rounded text-sm transition min-w-0"
                     style={{
                       background: isCur ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)',
                       borderLeft: isCur
@@ -374,16 +374,16 @@ export const TimerPanel: React.FC = () => {
                           : '2px solid transparent'
                     }}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs tabular text-[#9a9aa6]">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs tabular text-[#9a9aa6] shrink-0">
                           {fmtTime(st.startSec)}~{fmtTime(st.endSec)}
                         </span>
-                        <span className={`font-bold truncate ${isDone ? 'text-[#8e8e98]' : 'text-[#f5f5f3]'}`}>
+                        <span className={`font-bold break-words ${isDone ? 'text-[#8e8e98]' : 'text-[#f5f5f3]'}`}>
                           {st.label}
                         </span>
                       </div>
-                      <div className="text-xs text-[#8e8e98] truncate mt-0.5">{st.tip}</div>
+                      <div className="text-xs text-[#8e8e98] break-words leading-relaxed mt-0.5">{st.tip}</div>
                     </div>
                     <div className="text-right shrink-0 tabular">
                       {st.pourG > 0 ? (

@@ -29,6 +29,37 @@ function isFallbackableError(status: number, msg: string): boolean {
   );
 }
 
+/**
+ * 모든 모바일/PWA 브라우저에서 안전하게 동작하는 타임아웃 fetch 헬퍼
+ */
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/**
+ * 스킬 원문 중 마크다운 표 출력을 강제하는 Section 4만 제외해 JSON 출력 모드와의 충돌을 제거합니다.
+ * (입맛 취향, 장비/그라인더 캘리브레이션, 원두 케미스트리 매트릭스, 저장된 추출 후기는 100% 보존)
+ */
+function sanitizeSkillForJsonMode(rawSkill: string): string {
+  const trimmed = rawSkill.trim();
+  // Remove YAML frontmatter
+  let body = trimmed.replace(/^---[\s\S]*?---\s*/, '');
+  // Remove "## 4. Required Output Formats" section up to "## Dialed-In Tasting Notes" (preserve tasting notes!)
+  body = body.replace(
+    /##\s*4\.\s*Required Output Formats[\s\S]*?(?=##\s*Dialed-In Tasting Notes|$)/i,
+    ''
+  );
+  // Remove internal Gemini Gem tool instructions (system:skill-updater) that don't apply in REST API
+  body = body.replace(/immediately expand `system:skill-updater`[^\n]*/gi, '');
+  return body.replace(/\n{3,}/g, '\n\n').trim();
+}
+
 export interface GenerateAiRecipeInput {
   bean?: Bean;
   mode: BrewMode;
@@ -50,6 +81,27 @@ export interface GenerateAiRecipeResult {
   skillName?: string;
 }
 
+function buildModelOrder(preferred: string, discovered: string[]): string[] {
+  const base = Array.from(
+    new Set([
+      ...(preferred && preferred !== 'auto' ? [preferred] : []),
+      ...discovered,
+      'gemini-2.5-flash',
+      'gemini-2.5-flash-lite',
+      'gemini-flash-latest'
+    ])
+  ).filter(Boolean);
+
+  // 빠른 응답 모델(flash-lite)이 항상 상위 5개 안에 포함되도록 보장
+  const lite = base.find((m) => m.includes('flash-lite'));
+  if (lite && base.indexOf(lite) > 3) {
+    const withoutLite = base.filter((m) => m !== lite);
+    withoutLite.splice(2, 0, lite);
+    return withoutLite.slice(0, 6);
+  }
+  return base.slice(0, 6);
+}
+
 export async function generateRealtimeAiRecipe(
   input: GenerateAiRecipeInput,
   apiKeyOverride?: string
@@ -59,17 +111,20 @@ export async function generateRealtimeAiRecipe(
     throw new Error('Gemini API 키가 설정되지 않았습니다. 설정 탭에서 무료 API 키를 먼저 등록해 주세요.');
   }
 
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error('오프라인 상태입니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.');
+  }
+
   const { models: discovered, authError } = await discoverCandidateModels(cleanKey);
   if (authError) {
     throw new Error(`Gemini API 인증 오류: ${authError}`);
   }
   const preferred = getSavedGeminiModel();
-  const models =
-    preferred && preferred !== 'auto'
-      ? Array.from(new Set([preferred, ...discovered]))
-      : discovered;
+  const models = buildModelOrder(preferred, discovered);
 
   const skill = getBaristaSkillConfig();
+  const cleanSkillText = skill.enabled ? sanitizeSkillForJsonMode(skill.content) : '';
+
   const {
     bean,
     mode,
@@ -143,22 +198,58 @@ export async function generateRealtimeAiRecipe(
           .join('\n')
       : '';
 
-  const systemInstructionText = skill.enabled
+  const skillGuideBlock = cleanSkillText
     ? [
-        skill.content,
+        '[적용할 커스텀 바리스타 스킬 지침]',
+        cleanSkillText,
         '',
-        '---',
-        '[BREWNOTE 앱 실시간 연동 규칙]',
-        '- 위 커스텀 바리스타 스킬의 입맛 취향, 장비/그라인더 캘리브레이션 기준, 원두 케미스트리 매트릭스, 드리퍼/머신 보정 규칙, 그리고 저장된 추출 후기(Dialed-In Tasting Notes)를 100% 최우선으로 적용해 레시피를 계산하세요.',
-        '- 단, 이 응답은 BREWNOTE 앱의 실시간 레시피 카드와 4단계 타이머에 직접 자동 연동되므로, 마크다운 표 대신 반드시 지정된 JSON 스키마로만 출력하세요.',
-        '- 스킬에 기재된 현재 그라인더의 정확한 눈금/클릭(예: Timemore 064s, Mahlkonig X64 SD, 1Zpresso K-Ultra, Kingrinder K6, Timemore S3)을 `recommendedGrindVal` 숫자로 반환하세요.',
-        '- 저장된 추출 후기(스킬 내 후기 또는 앱 최근 로그)가 현재 원두와 일치하면 후기 수치를 우선 반영하고 `title` 또는 `summary`에 `(후기 반영)`을 표기하세요.'
+        '[중요 적용 규칙]',
+        '- 위 바리스타 스킬의 입맛 취향, 장비/그라인더 캘리브레이션, 원두 케미스트리 매트릭스, 드리퍼/머신 보정, 저장된 추출 후기(Dialed-In Tasting Notes)를 최우선으로 반영하세요.',
+        '- 저장된 추출 후기가 현재 원두와 일치하면 해당 수치를 우선 반영하고 title 또는 summary에 "(후기 반영)"을 표기하세요.',
+        '- 출력은 마크다운이 아니라 오직 순수 JSON 객체 1개만 반환하세요.'
       ].join('\n')
-    : '당신은 세계 바리스타 챔피언십(WBC/WBrC) 수준의 한국 스페셜티 커피 추출 코치입니다. 주어진 원두·도징량·장비·그라인더 조건에 맞춘 실시간 추출 레시피를 지정된 JSON 스키마로만 출력하세요.';
+    : '당신은 세계 바리스타 챔피언십(WBC/WBrC) 수준의 한국 스페셜티 커피 추출 코치입니다. 아래 조건에 맞춘 실시간 추출 레시피를 순수 JSON 객체 1개로만 출력하세요.';
 
-  const userPrompt = [
-    '아래 현재 추출 조건에 맞는 실시간 맞춤 레시피를 JSON으로 생성해 주세요.',
+  const jsonShapeHint = isDrip
+    ? `{
+  "title": "한국어 레시피 제목",
+  "summary": "수온·분쇄도·추출 전략 근거 2문장",
+  "tempC": 91,
+  "ratio": 15.0,
+  "recommendedGrindVal": ${grindSpec.start},
+  "grindAdvice": "그라인더·도징량·원두 밀도 고려 분쇄도 한 줄 조언",
+  "steps": [
+    { "label": "1차 뜸 들이기", "durationSec": 45, "waterMl": ${Math.round(doseG * 2.5)}, "tip": "구체적 물줄기·동선 팁" }
+  ],
+  "baristaTips": ["핵심 팁 1", "핵심 팁 2"],
+  "troubleshootBitter": "쓰거나 떫을 때 한 가지 변수 조정 수치",
+  "troubleshootSour": "산미가 튀거나 밍밍할 때 한 가지 변수 조정 수치"
+}`
+    : `{
+  "title": "한국어 에스프레소 레시피 제목",
+  "summary": "수온·분쇄도·압력 전략 근거 2문장",
+  "tempC": 92,
+  "ratio": 2.0,
+  "recommendedGrindVal": ${grindSpec.start},
+  "grindAdvice": "그라인더·바스켓·배전도 고려 분쇄도 한 줄 조언",
+  "targetMinSec": 26,
+  "targetMaxSec": 32,
+  "pressureNote": "예열·프리인퓨전·압력 요약",
+  "bypassWaterMl": 0,
+  "waterOrder": "none",
+  "phases": [
+    { "label": "프리인퓨전", "startSec": 0, "endSec": 7, "pressure": "저압" },
+    { "label": "본 추출", "startSec": 7, "endSec": 30, "pressure": "${machine.pressureBar} bar" }
+  ],
+  "baristaTips": ["핵심 팁 1", "핵심 팁 2"],
+  "troubleshootBitter": "쓰거나 떫을 때 한 가지 변수 조정 수치",
+  "troubleshootSour": "산미가 튀거나 밍밍할 때 한 가지 변수 조정 수치"
+}`;
+
+  const combinedPrompt = [
+    skillGuideBlock,
     '',
+    '=== 현재 추출 조건 ===',
     '[원두 정보]',
     beanDesc,
     '',
@@ -169,300 +260,218 @@ export async function generateRealtimeAiRecipe(
     grinderDesc,
     logsDesc ? `\n[앱에 기록된 이 원두의 최근 추출 로그]\n${logsDesc}` : '',
     '',
-    'JSON 출력 세부 규칙:',
-    '1. title: 원두명·도징량·장비·핵심 전략이 드러나는 간결한 한국어 레시피 제목.',
-    '2. summary: 원두 배전도·가공방식·숙성도·도징량·장비 특성을 근거로 이 수온·분쇄도·추출 전략을 선택한 이유를 한국어 2문장으로 명확히 설명.',
-    `3. tempC: 최적 추출 수온(정수, ${isDrip ? '84~96' : '87~96'}°C).`,
-    `4. ratio: 추출 비율 1:X 의 X값 (${isDrip ? '11.5~17.5 소수 1자리' : '1.4~3.2 소수 1자리'}).`,
-    `5. recommendedGrindVal: 현재 그라인더(${grinder.name}, 단위: ${grinder.unit}) 기준 추천 시작 숫자.`,
-    '6. grindAdvice: 현재 그라인더 버 특성, 도징량(딥베드 여부), 배전도/디카페인 등을 고려한 분쇄도 한 줄 조언.',
+    '=== JSON 출력 규칙 ===',
     isDrip
-      ? [
-          '7. steps: 핸드드립 3~5단계 배열 { label, durationSec, waterMl, tip }.',
-          `   - 모든 단계의 waterMl 합계는 반드시 ${isIced ? '뜨거운 추출수(총 물량의 약 60%)' : '총 물량(doseG * ratio)'}에 정확히 일치시켜 주세요.`,
-          '   - 1단계는 뜸 들이기(Bloom)로 원두량·로스팅 일수에 맞는 물량과 시간을 설정하고, 각 단계별 물줄기 굵기·동선·수위 제어 팁을 구체적으로 적으세요.'
-        ].join('\n')
-      : [
-          '7. targetMinSec, targetMaxSec: 목표 샷 추출 시간 범위(초).',
-          '8. pressureNote: 머신(브레빌 BES920 / 팝앤프레스 Ver.2 등)에 맞는 예열·프리인퓨전·압력 프로파일 요약.',
-          '9. bypassWaterMl & waterOrder: 롱블랙("water_first"), 아메리카노("shot_first"), 라떼("milk_after")는 스킬의 음용 비율을 도징량에 맞춰 산출하고, 스트레이트 샷이면 bypassWaterMl은 0, waterOrder는 "none".',
-          '10. phases: 에스프레소 추출 2~3구간 배열 { label, startSec, endSec, pressure } (startSec은 0부터 연속).'
-        ].join('\n'),
-    '11. baristaTips: 이 조합에서 최고의 맛을 끌어내기 위한 핵심 실행 포인트 2~3개 (한국어 배열).',
-    '12. troubleshootBitter: 맛이 쓰거나 떫을 때 한 번에 1가지 변수로 조정하는 구체적 수치 1줄 (예: 그라인더 눈금 상향 또는 온도 하향).',
-    '13. troubleshootSour: 산미가 튀거나 밍밍할 때 한 번에 1가지 변수로 조정하는 구체적 수치 1줄 (예: 그라인더 눈금 조임 또는 온도 상향).'
+      ? `- steps는 3~5단계 배열이며 모든 단계의 waterMl 합계가 ${isIced ? '뜨거운 추출수(총 물량의 약 60%)' : '총 물량(doseG * ratio)'}와 정확히 일치해야 합니다.`
+      : '- 롱블랙("water_first"), 아메리카노("shot_first"), 라떼("milk_after")는 스킬의 음용 비율을 도징량에 맞춰 bypassWaterMl에 넣고, 스트레이트 샷이면 0과 "none"으로 출력하세요.',
+    '- recommendedGrindVal은 반드시 숫자만 반환하세요.',
+    '- 아래 JSON 구조를 정확히 따르고 코드블록이나 설명 없이 JSON 객체만 출력하세요:',
+    jsonShapeHint
   ]
     .filter(Boolean)
     .join('\n');
 
-  const responseSchema = isDrip
-    ? {
-        type: 'OBJECT',
-        properties: {
-          title: { type: 'STRING' },
-          summary: { type: 'STRING' },
-          tempC: { type: 'INTEGER' },
-          ratio: { type: 'NUMBER' },
-          recommendedGrindVal: { type: 'NUMBER' },
-          grindAdvice: { type: 'STRING' },
-          steps: {
-            type: 'ARRAY',
-            items: {
-              type: 'OBJECT',
-              properties: {
-                label: { type: 'STRING' },
-                durationSec: { type: 'INTEGER' },
-                waterMl: { type: 'INTEGER' },
-                tip: { type: 'STRING' }
-              },
-              required: ['label', 'durationSec', 'waterMl', 'tip']
-            }
-          },
-          baristaTips: {
-            type: 'ARRAY',
-            items: { type: 'STRING' }
-          },
-          troubleshootBitter: { type: 'STRING' },
-          troubleshootSour: { type: 'STRING' }
-        },
-        required: [
-          'title',
-          'summary',
-          'tempC',
-          'ratio',
-          'recommendedGrindVal',
-          'grindAdvice',
-          'steps',
-          'baristaTips',
-          'troubleshootBitter',
-          'troubleshootSour'
-        ]
-      }
-    : {
-        type: 'OBJECT',
-        properties: {
-          title: { type: 'STRING' },
-          summary: { type: 'STRING' },
-          tempC: { type: 'INTEGER' },
-          ratio: { type: 'NUMBER' },
-          recommendedGrindVal: { type: 'NUMBER' },
-          grindAdvice: { type: 'STRING' },
-          targetMinSec: { type: 'INTEGER' },
-          targetMaxSec: { type: 'INTEGER' },
-          pressureNote: { type: 'STRING' },
-          bypassWaterMl: { type: 'INTEGER' },
-          waterOrder: { type: 'STRING' },
-          phases: {
-            type: 'ARRAY',
-            items: {
-              type: 'OBJECT',
-              properties: {
-                label: { type: 'STRING' },
-                startSec: { type: 'INTEGER' },
-                endSec: { type: 'INTEGER' },
-                pressure: { type: 'STRING' }
-              },
-              required: ['label', 'startSec', 'endSec', 'pressure']
-            }
-          },
-          baristaTips: {
-            type: 'ARRAY',
-            items: { type: 'STRING' }
-          },
-          troubleshootBitter: { type: 'STRING' },
-          troubleshootSour: { type: 'STRING' }
-        },
-        required: [
-          'title',
-          'summary',
-          'tempC',
-          'ratio',
-          'recommendedGrindVal',
-          'grindAdvice',
-          'targetMinSec',
-          'targetMaxSec',
-          'pressureNote',
-          'bypassWaterMl',
-          'waterOrder',
-          'phases',
-          'baristaTips',
-          'troubleshootBitter',
-          'troubleshootSour'
-        ]
-      };
-
-  const requestBody = {
-    systemInstruction: {
-      parts: [{ text: systemInstructionText }]
-    },
-    contents: [{ parts: [{ text: userPrompt }] }],
+  // geminiVision.ts와 동일한 가장 호환성 높은 단일 contents + application/json 구조 사용
+  const structuredBody = {
+    contents: [{ parts: [{ text: combinedPrompt }] }],
     generationConfig: {
       temperature: 0.3,
-      responseMimeType: 'application/json',
-      responseSchema
+      maxOutputTokens: 2048,
+      responseMimeType: 'application/json'
     }
   };
 
-  let lastError = 'AI 맞춤 레시피 생성에 실패했습니다.';
+  // 만약 responseMimeType을 지원하지 않거나 400 오류를 내는 모델용 최소 폴백 바디
+  const plainFallbackBody = {
+    contents: [{ parts: [{ text: combinedPrompt }] }],
+    generationConfig: {
+      temperature: 0.3,
+      maxOutputTokens: 2048
+    }
+  };
 
-  for (const model of models.slice(0, 8)) {
-    try {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(requestBody),
-          signal: AbortSignal.timeout(30000)
-        }
-      );
+  const attemptErrors: string[] = [];
 
-      if (!resp.ok) {
-        const errJson = await resp.json().catch(() => null);
-        const msg = String(errJson?.error?.message || `HTTP ${resp.status}`);
-        lastError = msg;
-        if (isFallbackableError(resp.status, msg)) {
-          continue;
-        }
-        throw new Error(`Gemini API 오류: ${msg}`);
-      }
+  for (const model of models) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`;
 
-      const json = await resp.json();
-      const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      if (!rawText) {
-        lastError = 'AI가 레시피 응답을 비워 반환했습니다.';
-        continue;
-      }
-
-      let data: Record<string, unknown>;
+    for (const bodyVariant of [structuredBody, plainFallbackBody]) {
       try {
-        data = JSON.parse(rawText);
-      } catch {
-        const m = rawText.match(/\{[\s\S]*\}/);
-        if (!m) throw new Error('AI 레시피 응답 형식을 해석하지 못했습니다.');
-        data = JSON.parse(m[0]);
-      }
+        const resp = await fetchWithTimeout(
+          endpoint,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(bodyVariant)
+          },
+          45000
+        );
 
-      const safeTemp = Math.max(
-        isDrip ? 84 : 87,
-        Math.min(96, Math.round(Number(data.tempC) || tempRec.tempC))
-      );
-      const safeRatio = isDrip
-        ? Math.max(10.5, Math.min(18.5, Number((Number(data.ratio) || baseRecipe.ratio || 15.0).toFixed(1))))
-        : Math.max(1.2, Math.min(3.8, Number((Number(data.ratio) || baseRecipe.ratio || 2.0).toFixed(1))));
-
-      // 커스텀 스킬의 실전 그라인더 눈금을 존중하되 0~200 범위로 안전 검증
-      const rawGrind = Number(data.recommendedGrindVal);
-      const safeGrind =
-        !Number.isNaN(rawGrind) && rawGrind > 0 && rawGrind <= 250
-          ? Number(rawGrind.toFixed(dec))
-          : grindSpec.start;
-
-      const contextKey = buildLiveContextKey({
-        beanId: bean?.id,
-        mode,
-        dripperId: dripper.id,
-        pourMethod,
-        machineId: machine.id,
-        grinderId: grinder.id,
-        doseG,
-        isIced
-      });
-
-      const baristaTips = Array.isArray(data.baristaTips)
-        ? data.baristaTips.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 4)
-        : [];
-
-      let steps: DripStep[] | undefined;
-      if (isDrip) {
-        const rawSteps = Array.isArray(data.steps) ? (data.steps as Array<Record<string, unknown>>) : [];
-        const validSteps = rawSteps
-          .map((st, idx) => ({
-            label: String(st.label || `${idx + 1}단계`).trim(),
-            durationSec: Math.max(15, Math.min(150, Math.round(Number(st.durationSec) || 40))),
-            waterMl: Math.max(0, Math.round(Number(st.waterMl) || 0)),
-            tip: String(st.tip || '일정한 물줄기로 천천히 주수하세요.').trim()
-          }))
-          .filter((st) => st.label.length > 0);
-
-        const sumWater = validSteps.reduce((acc, st) => acc + st.waterMl, 0);
-        if (validSteps.length >= 2 && sumWater > 0) {
-          steps = validSteps.map((st) => ({
-            label: st.label,
-            durationSec: st.durationSec,
-            waterRatio: Number((st.waterMl / sumWater).toFixed(4)),
-            tip: st.tip
-          }));
-        } else {
-          steps = baseRecipe.steps;
+        if (!resp.ok) {
+          const errJson = await resp.json().catch(() => null);
+          const msg = String(errJson?.error?.message || `HTTP ${resp.status}`);
+          if (resp.status === 400 && bodyVariant === structuredBody && /responseMimeType|JSON|schema/i.test(msg)) {
+            continue; // 같은 모델로 plainFallbackBody 재시도
+          }
+          if (resp.status === 401 || resp.status === 403) {
+            throw new Error(`Gemini API 인증 오류: ${msg}`);
+          }
+          attemptErrors.push(`${model}: ${msg}`);
+          if (isFallbackableError(resp.status, msg)) {
+            break; // 다음 모델로 우회
+          }
+          break;
         }
+
+        const json = await resp.json();
+        const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        if (!rawText) {
+          attemptErrors.push(`${model}: 빈 응답`);
+          break;
+        }
+
+        let data: Record<string, unknown>;
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+          const m = cleaned.match(/\{[\s\S]*\}/);
+          if (!m) {
+            attemptErrors.push(`${model}: JSON 파싱 실패`);
+            break;
+          }
+          data = JSON.parse(m[0]);
+        }
+
+        const safeTemp = Math.max(
+          isDrip ? 84 : 87,
+          Math.min(96, Math.round(Number(data.tempC) || tempRec.tempC))
+        );
+        const safeRatio = isDrip
+          ? Math.max(10.5, Math.min(18.5, Number((Number(data.ratio) || baseRecipe.ratio || 15.0).toFixed(1))))
+          : Math.max(1.2, Math.min(3.8, Number((Number(data.ratio) || baseRecipe.ratio || 2.0).toFixed(1))));
+
+        const rawGrind = Number(data.recommendedGrindVal);
+        const safeGrind =
+          !Number.isNaN(rawGrind) && rawGrind > 0 && rawGrind <= 250
+            ? Number(rawGrind.toFixed(dec))
+            : grindSpec.start;
+
+        const contextKey = buildLiveContextKey({
+          beanId: bean?.id,
+          mode,
+          dripperId: dripper.id,
+          pourMethod,
+          machineId: machine.id,
+          grinderId: grinder.id,
+          doseG,
+          isIced
+        });
+
+        const baristaTips = Array.isArray(data.baristaTips)
+          ? data.baristaTips.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 4)
+          : [];
+
+        let steps: DripStep[] | undefined;
+        if (isDrip) {
+          const rawSteps = Array.isArray(data.steps) ? (data.steps as Array<Record<string, unknown>>) : [];
+          const validSteps = rawSteps
+            .map((st, idx) => ({
+              label: String(st.label || `${idx + 1}단계`).trim(),
+              durationSec: Math.max(15, Math.min(150, Math.round(Number(st.durationSec) || 40))),
+              waterMl: Math.max(0, Math.round(Number(st.waterMl) || 0)),
+              tip: String(st.tip || '일정한 물줄기로 천천히 주수하세요.').trim()
+            }))
+            .filter((st) => st.label.length > 0);
+
+          const sumWater = validSteps.reduce((acc, st) => acc + st.waterMl, 0);
+          if (validSteps.length >= 2 && sumWater > 0) {
+            steps = validSteps.map((st) => ({
+              label: st.label,
+              durationSec: st.durationSec,
+              waterRatio: Number((st.waterMl / sumWater).toFixed(4)),
+              tip: st.tip
+            }));
+          } else {
+            steps = baseRecipe.steps;
+          }
+        }
+
+        let phases: EspressoPhase[] | undefined;
+        if (!isDrip) {
+          const rawPhases = Array.isArray(data.phases) ? (data.phases as Array<Record<string, unknown>>) : [];
+          const validPhases = rawPhases
+            .map((p, idx) => ({
+              label: String(p.label || `구간 ${idx + 1}`).trim(),
+              startSec: Math.max(0, Math.round(Number(p.startSec) || 0)),
+              endSec: Math.max(5, Math.round(Number(p.endSec) || 30)),
+              pressure: String(p.pressure || `${machine.pressureBar} bar`).trim()
+            }))
+            .filter((p) => p.endSec > p.startSec);
+          phases = validPhases.length > 0 ? validPhases : baseRecipe.phases;
+        }
+
+        const rawWaterOrder = String(data.waterOrder || baseRecipe.waterOrder || 'none');
+        const safeWaterOrder: Recipe['waterOrder'] =
+          rawWaterOrder === 'water_first' || rawWaterOrder === 'shot_first' || rawWaterOrder === 'milk_after'
+            ? rawWaterOrder
+            : 'none';
+
+        const aiRecipe: Recipe = {
+          id: `ai_live_${Date.now()}`,
+          title: String(data.title || `${bean?.name || '맞춤'} ${doseG}g AI 레시피`).trim(),
+          category: mode,
+          dripTier: isDrip ? baseRecipe.dripTier || 'official' : undefined,
+          espTier: !isDrip ? baseRecipe.espTier || 'classic' : undefined,
+          brewer: isDrip ? dripper.id : 'espresso',
+          pourMethod: isDrip ? pourMethod : undefined,
+          grindZone: baseRecipe.grindZone || (isDrip ? 'drip_med' : 'esp_std'),
+          doseG,
+          ratio: safeRatio,
+          tempC: safeTemp,
+          targetMinSec: !isDrip ? Math.max(12, Math.min(45, Math.round(Number(data.targetMinSec) || 25))) : undefined,
+          targetMaxSec: !isDrip ? Math.max(18, Math.min(60, Math.round(Number(data.targetMaxSec) || 32))) : undefined,
+          pressureNote: !isDrip
+            ? String(data.pressureNote || `${machine.pressureBar} bar 맞춤 프로파일`).trim()
+            : undefined,
+          bypassWaterMl: !isDrip ? Math.max(0, Math.round(Number(data.bypassWaterMl) || 0)) : 0,
+          waterOrder: !isDrip ? safeWaterOrder : 'none',
+          grindNote: String(data.grindAdvice || `${grinder.name} ${formatGrinderVal(grinder, safeGrind)} 추천`).trim(),
+          desc: String(data.summary || '커스텀 바리스타 스킬 기준으로 실시간 생성된 맞춤 레시피입니다.').trim(),
+          isCustom: true,
+          isAiGenerated: true,
+          aiModel: model,
+          aiSkillName: skill.enabled ? skill.name : undefined,
+          aiSummary: String(data.summary || '').trim(),
+          aiBaristaTips: baristaTips,
+          aiTroubleshootBitter: String(data.troubleshootBitter || '').trim() || undefined,
+          aiTroubleshootSour: String(data.troubleshootSour || '').trim() || undefined,
+          aiRecommendedGrindVal: safeGrind,
+          aiGrindAdvice: String(data.grindAdvice || '').trim(),
+          aiContextKey: contextKey,
+          steps,
+          phases
+        };
+
+        return { recipe: aiRecipe, model, skillName: skill.enabled ? skill.name : undefined };
+      } catch (e) {
+        if (e instanceof Error && e.message.startsWith('Gemini API 인증 오류:')) {
+          throw e;
+        }
+        const isAbort = e instanceof DOMException && e.name === 'AbortError';
+        const reason = isAbort ? '응답 시간 초과(45초)' : e instanceof Error ? e.message : '네트워크 오류';
+        attemptErrors.push(`${model}: ${reason}`);
+        break; // 다음 모델로 우회
       }
-
-      let phases: EspressoPhase[] | undefined;
-      if (!isDrip) {
-        const rawPhases = Array.isArray(data.phases) ? (data.phases as Array<Record<string, unknown>>) : [];
-        const validPhases = rawPhases
-          .map((p, idx) => ({
-            label: String(p.label || `구간 ${idx + 1}`).trim(),
-            startSec: Math.max(0, Math.round(Number(p.startSec) || 0)),
-            endSec: Math.max(5, Math.round(Number(p.endSec) || 30)),
-            pressure: String(p.pressure || `${machine.pressureBar} bar`).trim()
-          }))
-          .filter((p) => p.endSec > p.startSec);
-        phases = validPhases.length > 0 ? validPhases : baseRecipe.phases;
-      }
-
-      const rawWaterOrder = String(data.waterOrder || baseRecipe.waterOrder || 'none');
-      const safeWaterOrder: Recipe['waterOrder'] =
-        rawWaterOrder === 'water_first' || rawWaterOrder === 'shot_first' || rawWaterOrder === 'milk_after'
-          ? rawWaterOrder
-          : 'none';
-
-      const aiRecipe: Recipe = {
-        id: `ai_live_${Date.now()}`,
-        title: String(data.title || `${bean?.name || '맞춤'} ${doseG}g AI 레시피`).trim(),
-        category: mode,
-        dripTier: isDrip ? baseRecipe.dripTier || 'official' : undefined,
-        espTier: !isDrip ? baseRecipe.espTier || 'classic' : undefined,
-        brewer: isDrip ? dripper.id : 'espresso',
-        pourMethod: isDrip ? pourMethod : undefined,
-        grindZone: baseRecipe.grindZone || (isDrip ? 'drip_med' : 'esp_std'),
-        doseG,
-        ratio: safeRatio,
-        tempC: safeTemp,
-        targetMinSec: !isDrip ? Math.max(12, Math.min(45, Math.round(Number(data.targetMinSec) || 25))) : undefined,
-        targetMaxSec: !isDrip ? Math.max(18, Math.min(60, Math.round(Number(data.targetMaxSec) || 32))) : undefined,
-        pressureNote: !isDrip
-          ? String(data.pressureNote || `${machine.pressureBar} bar 맞춤 프로파일`).trim()
-          : undefined,
-        bypassWaterMl: !isDrip ? Math.max(0, Math.round(Number(data.bypassWaterMl) || 0)) : 0,
-        waterOrder: !isDrip ? safeWaterOrder : 'none',
-        grindNote: String(data.grindAdvice || `${grinder.name} ${formatGrinderVal(grinder, safeGrind)} 추천`).trim(),
-        desc: String(data.summary || '커스텀 바리스타 스킬 기준으로 실시간 생성된 맞춤 레시피입니다.').trim(),
-        isCustom: true,
-        isAiGenerated: true,
-        aiModel: model,
-        aiSkillName: skill.enabled ? skill.name : undefined,
-        aiSummary: String(data.summary || '').trim(),
-        aiBaristaTips: baristaTips,
-        aiTroubleshootBitter: String(data.troubleshootBitter || '').trim() || undefined,
-        aiTroubleshootSour: String(data.troubleshootSour || '').trim() || undefined,
-        aiRecommendedGrindVal: safeGrind,
-        aiGrindAdvice: String(data.grindAdvice || '').trim(),
-        aiContextKey: contextKey,
-        steps,
-        phases
-      };
-
-      return { recipe: aiRecipe, model, skillName: skill.enabled ? skill.name : undefined };
-    } catch (e) {
-      if (e instanceof Error && e.message.startsWith('Gemini API 오류:')) {
-        throw e;
-      }
-      lastError = e instanceof Error ? e.message : '네트워크 오류';
-      continue;
     }
   }
 
-  throw new Error(`Gemini API 오류: ${lastError}`);
+  const uniqueSummary = attemptErrors.slice(0, 3).join(' / ');
+  const allNetworkFail = attemptErrors.length > 0 && attemptErrors.every((x) => /failed to fetch|network|시간 초과/i.test(x));
+  if (allNetworkFail) {
+    throw new Error(
+      `Gemini 서버 연결에 실패했습니다 (${uniqueSummary}). Wi-Fi/모바일 데이터·VPN/광고차단 앱 설정을 확인하거나 설정 탭에서 다른 모델(예: gemini-2.5-flash-lite)을 선택해 다시 시도해 주세요.`
+    );
+  }
+  throw new Error(`Gemini API 오류: ${uniqueSummary || '사용 가능한 모델 응답을 받지 못했습니다.'}`);
 }
