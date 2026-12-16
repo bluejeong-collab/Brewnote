@@ -150,6 +150,7 @@ export const BrewTab: React.FC = () => {
   const [aiError, setAiError] = useState('');
   const [aiStyleHint, setAiStyleHint] = useState('');
   const [expandedRecipeIds, setExpandedRecipeIds] = useState<Record<string, boolean>>({});
+  const [stepsExpanded, setStepsExpanded] = useState(false);
 
   // Section refs for guided scroll-down within each step
   const doseSectionRef = useRef<HTMLDivElement | null>(null);
@@ -176,6 +177,7 @@ export const BrewTab: React.FC = () => {
       autoNavTimerRef.current = null;
     }
     setBrewStep(next);
+    setStepsExpanded(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1805,87 +1807,170 @@ export const BrewTab: React.FC = () => {
   const spreadPrevLabel = spread === 2 ? '← 이전 (01 원두 · 02 모드)' : '← 이전 (03 장비 · 04 레시피)';
   const spreadNextLabel = spread === 1 ? '다음: 03 장비 · 04 레시피 →' : '다음: 05 추출세팅 · 06 추출 →';
 
+  const currentStepBadge = isUnfolded
+    ? spread === 1
+      ? '01·02 / 06'
+      : spread === 2
+        ? '03·04 / 06'
+        : '05·06 / 06'
+    : `${STEP_META[step - 1].num} / 06`;
+
+  const currentStepLabel = isUnfolded
+    ? spread === 1
+      ? '원두·용량 & 모드·온도'
+      : spread === 2
+        ? '장비 & 레시피'
+        : '추출세팅 & 추출·기록'
+    : STEP_META[step - 1].short;
+
+  const compactSummaryLine = `${stepSelectedDisplay[1].main} ${stepSelectedDisplay[1].sub || ''} · ${stepSelectedDisplay[2].main} ${stepSelectedDisplay[2].sub || ''} · ${stepSelectedDisplay[5].main}`;
+
   return (
-    <div className="space-y-4">
-      {/* Top 6-Step Progress Bar with Clear, High-Contrast Selected Values */}
+    <div className="space-y-3">
+      {/* Top 6-Step Progress Bar — Collapsed by Default, Expandable on Demand */}
       <div className="bn-card p-2.5 sm:p-3">
-        <div className="bn-step-grid">
-          {STEP_META.map((item) => {
-            const isActive = isUnfolded
-              ? spread === 1
-                ? item.id <= 2
-                : spread === 2
-                  ? item.id >= 3 && item.id <= 4
-                  : item.id >= 5
-              : step === item.id;
-            const isPast = isUnfolded
-              ? (spread === 2 && item.id <= 2) || (spread === 3 && item.id <= 4)
-              : item.id < step;
-            const val = stepSelectedDisplay[item.id];
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => goStep(item.id)}
-                className="px-2.5 py-2.5 rounded text-left transition cursor-pointer border min-w-0 flex flex-col justify-between gap-1.5"
+        <button
+          type="button"
+          onClick={() => setStepsExpanded((v) => !v)}
+          aria-expanded={stepsExpanded}
+          className="w-full text-left cursor-pointer space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <span
+                className="text-[11px] font-bold tabular px-2 py-0.5 rounded-[2px] border shrink-0"
                 style={{
-                  borderColor: isActive
-                    ? 'var(--bn-accent)'
-                    : isPast
-                      ? 'var(--bn-border-strong)'
-                      : 'var(--bn-border)',
-                  borderLeftWidth: isActive ? '3px' : '1px',
-                  background: isActive ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)'
+                  borderColor: 'var(--bn-accent)',
+                  background: 'var(--bn-accent-soft)',
+                  color: 'var(--bn-accent)'
                 }}
               >
-                <div className="flex items-center justify-between gap-1.5 min-w-0">
-                  <div className="flex items-center gap-1 min-w-0">
-                    <span
-                      className="text-[10px] font-bold tabular leading-none px-1 py-0.5 rounded-[2px] border shrink-0"
-                      style={{
-                        borderColor: isActive
-                          ? 'var(--bn-accent)'
-                          : isPast
-                            ? 'rgba(99, 176, 125, 0.45)'
-                            : 'var(--bn-border)',
-                        color: isActive ? 'var(--bn-accent)' : isPast ? 'var(--bn-sage)' : 'var(--bn-muted)'
-                      }}
-                    >
-                      {isPast ? '✓' : item.num}
-                    </span>
-                    <span
-                      className="text-[11px] font-semibold truncate"
-                      style={{ color: isActive ? 'var(--bn-accent)' : '#9a9aa6' }}
-                    >
-                      {item.short}
-                    </span>
-                  </div>
-                  {val.sub && (
-                    <span
-                      className="text-[11px] font-bold tabular px-1.5 py-0.5 rounded-[2px] border shrink-0 leading-none"
-                      style={{
-                        borderColor: isActive ? 'var(--bn-accent-border)' : 'var(--bn-border)',
-                        background: 'var(--bn-surface)',
-                        color: isActive ? 'var(--bn-accent)' : '#d6d6de'
-                      }}
-                    >
-                      {val.sub}
-                    </span>
-                  )}
-                </div>
+                {currentStepBadge}
+              </span>
+              <span className="text-xs sm:text-sm font-bold text-[#f5f5f3] shrink-0">{currentStepLabel}</span>
+              <span className="text-xs text-[#9a9aa6] truncate hidden sm:inline">{compactSummaryLine}</span>
+            </div>
+            <span
+              className="text-[11px] font-semibold px-2 py-1 rounded-[2px] border shrink-0 transition"
+              style={{
+                borderColor: stepsExpanded ? 'var(--bn-accent)' : 'var(--bn-border-strong)',
+                color: stepsExpanded ? 'var(--bn-accent)' : '#d4d4dc',
+                background: stepsExpanded ? 'var(--bn-accent-soft)' : 'transparent'
+              }}
+            >
+              {stepsExpanded ? '단계 접기 ▲' : '전체 단계 ▼'}
+            </span>
+          </div>
 
-                <div
-                  className="text-[13px] sm:text-sm font-bold truncate leading-snug"
+          {/* Slim 6-Segment Mini Progress Indicator */}
+          <div className="grid grid-cols-6 gap-1">
+            {STEP_META.map((item) => {
+              const isActive = isUnfolded
+                ? spread === 1
+                  ? item.id <= 2
+                  : spread === 2
+                    ? item.id >= 3 && item.id <= 4
+                    : item.id >= 5
+                : step === item.id;
+              const isPast = isUnfolded
+                ? (spread === 2 && item.id <= 2) || (spread === 3 && item.id <= 4)
+                : item.id < step;
+              return (
+                <span
+                  key={item.id}
+                  className="h-1 rounded-[1px] transition-colors"
                   style={{
-                    color: isActive || isPast ? '#f5f5f3' : '#d2d2dc'
+                    background: isActive
+                      ? 'var(--bn-accent)'
+                      : isPast
+                        ? 'var(--bn-sage)'
+                        : 'rgba(255,255,255,0.12)'
+                  }}
+                />
+              );
+            })}
+          </div>
+        </button>
+
+        {stepsExpanded && (
+          <div className="bn-step-grid mt-2.5 pt-2.5 border-t" style={{ borderColor: 'var(--bn-border)' }}>
+            {STEP_META.map((item) => {
+              const isActive = isUnfolded
+                ? spread === 1
+                  ? item.id <= 2
+                  : spread === 2
+                    ? item.id >= 3 && item.id <= 4
+                    : item.id >= 5
+                : step === item.id;
+              const isPast = isUnfolded
+                ? (spread === 2 && item.id <= 2) || (spread === 3 && item.id <= 4)
+                : item.id < step;
+              const val = stepSelectedDisplay[item.id];
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => goStep(item.id)}
+                  className="px-2.5 py-2.5 rounded text-left transition cursor-pointer border min-w-0 flex flex-col justify-between gap-1.5"
+                  style={{
+                    borderColor: isActive
+                      ? 'var(--bn-accent)'
+                      : isPast
+                        ? 'var(--bn-border-strong)'
+                        : 'var(--bn-border)',
+                    borderLeftWidth: isActive ? '3px' : '1px',
+                    background: isActive ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)'
                   }}
                 >
-                  {val.main}
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                  <div className="flex items-center justify-between gap-1.5 min-w-0">
+                    <div className="flex items-center gap-1 min-w-0">
+                      <span
+                        className="text-[10px] font-bold tabular leading-none px-1 py-0.5 rounded-[2px] border shrink-0"
+                        style={{
+                          borderColor: isActive
+                            ? 'var(--bn-accent)'
+                            : isPast
+                              ? 'rgba(99, 176, 125, 0.45)'
+                              : 'var(--bn-border)',
+                          color: isActive ? 'var(--bn-accent)' : isPast ? 'var(--bn-sage)' : 'var(--bn-muted)'
+                        }}
+                      >
+                        {isPast ? '✓' : item.num}
+                      </span>
+                      <span
+                        className="text-[11px] font-semibold truncate"
+                        style={{ color: isActive ? 'var(--bn-accent)' : '#9a9aa6' }}
+                      >
+                        {item.short}
+                      </span>
+                    </div>
+                    {val.sub && (
+                      <span
+                        className="text-[11px] font-bold tabular px-1.5 py-0.5 rounded-[2px] border shrink-0 leading-none"
+                        style={{
+                          borderColor: isActive ? 'var(--bn-accent-border)' : 'var(--bn-border)',
+                          background: 'var(--bn-surface)',
+                          color: isActive ? 'var(--bn-accent)' : '#d6d6de'
+                        }}
+                      >
+                        {val.sub}
+                      </span>
+                    )}
+                  </div>
+
+                  <div
+                    className="text-[13px] sm:text-sm font-bold truncate leading-snug"
+                    style={{
+                      color: isActive || isPast ? '#f5f5f3' : '#d2d2dc'
+                    }}
+                  >
+                    {val.main}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Main Step Area */}
