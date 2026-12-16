@@ -27,6 +27,7 @@ import { loadState, mergeAndMigrateState, saveState } from '../utils/storage';
 import {
   computeDialInAdvice,
   computeDripSchedule,
+  computeRecommendedTempC,
   formatGrinderVal,
   getDefaultDoseForMode,
   getRecipeGrindSpec
@@ -50,6 +51,7 @@ interface BrewContextValue {
   activeMachine: EspressoMachine;
   activeDripper: DripperDef;
   activeRecipe: Recipe;
+  baseRecipe: Recipe;
   activeDrippers: DripperDef[];
   activePourMethods: PourMethodDef[];
   activeGrinders: Grinder[];
@@ -82,6 +84,10 @@ interface BrewContextValue {
   setGrinderRpm: (rpm: number) => void;
   adjustGrinderVal: (delta: number) => void;
   applyRecommendedGrind: () => void;
+  applyRecommendedTemp: () => void;
+  applyLiveAiRecipe: (recipe: Recipe) => void;
+  clearLiveAiRecipe: () => void;
+  saveLiveAiRecipeToLibrary: () => void;
   selectRecipe: (recipeId: string) => void;
   loadRecipeFromLibrary: (recipeId: string) => void;
   adjustDose: (delta: number) => void;
@@ -135,6 +141,14 @@ interface BrewContextValue {
 
 const BrewContext = createContext<BrewContextValue | null>(null);
 
+function getActiveBeanFor(s: AppState): Bean | undefined {
+  return s.beans.find((b) => b.id === s.session.beanId) || s.beans[0];
+}
+function getEffectiveRecipeFor(s: AppState): Recipe {
+  const ai = s.session.liveAiRecipe;
+  if (ai && ai.category === s.session.mode) return ai;
+  return s.recipes.find((r) => r.id === s.session.recipeId) || s.recipes[0];
+}
 function getActiveDrippersFor(s: AppState): DripperDef[] {
   return s.campingMode ? DRIPPERS.filter((d) => s.campingDrippers.includes(d.id)) : DRIPPERS;
 }
@@ -174,14 +188,15 @@ function getFilteredRecipesFor(s: AppState): Recipe[] {
 
 function applyRecipeMut(draft: AppState, recipe: Recipe): void {
   const s = draft.session;
+  const bean = getActiveBeanFor(draft);
+  const m = recipe.category === 'espresso' ? draft.machines.find((x) => x.id === s.machineId) || draft.machines[0] : null;
   s.recipeId = recipe.id;
+  s.liveAiRecipe = null;
   s.ratio = recipe.ratio;
-  const savedTemp = draft.prefs.lastTempByMode[recipe.category];
-  s.tempC = savedTemp != null ? savedTemp : recipe.tempC;
+  s.tempC = computeRecommendedTempC(bean, recipe.category, recipe, m).tempC;
   s.bypassWaterMl = recipe.bypassWaterMl || 0;
   draft.prefs.lastRecipeByMode[recipe.category] = recipe.id;
   if (recipe.category === 'espresso') {
-    const m = draft.machines.find((x) => x.id === s.machineId) || draft.machines[0];
     s.doseG = getDefaultDoseForMode(draft, 'espresso', recipe, m);
     s.actualYieldG = +(s.doseG * s.ratio).toFixed(1);
   } else {
@@ -196,6 +211,7 @@ function applyRecipeMut(draft: AppState, recipe: Recipe): void {
 
 function syncSessionToActiveGearMut(draft: AppState): void {
   const s = draft.session;
+  const bean = getActiveBeanFor(draft);
   let dripSelectionChanged = false;
   let grinderChanged = false;
   let machineChanged = false;
@@ -209,7 +225,7 @@ function syncSessionToActiveGearMut(draft: AppState): void {
       const curRec = draft.recipes.find((r) => r.id === s.recipeId) || draft.recipes[0];
       const nextDose = getDefaultDoseForMode(draft, 'espresso', curRec, nextM);
       s.doseG = nextDose;
-      s.tempC = draft.prefs.lastTempByMode.espresso ?? nextM.defaultTempC;
+      s.tempC = computeRecommendedTempC(bean, 'espresso', curRec, nextM).tempC;
       s.actualYieldG = +(nextDose * s.ratio).toFixed(1);
     }
   }
@@ -262,11 +278,11 @@ function syncSessionToActiveGearMut(draft: AppState): void {
   }
 
   if (grinderChanged || machineChanged) {
-    const rec = draft.recipes.find((r) => r.id === s.recipeId) || draft.recipes[0];
+    const rec = getEffectiveRecipeFor(draft);
     const g = draft.grinders.find((x) => x.id === s.grinderId) || draft.grinders[0];
     const m = draft.machines.find((x) => x.id === s.machineId) || draft.machines[0];
     if (rec && g) {
-      const spec = getRecipeGrindSpec(g, rec, m);
+      const spec = getRecipeGrindSpec(g, rec, s.mode === 'drip' ? null : m, bean, s.doseG);
       s.grinderValue = spec.start;
     }
     s.appliedDialIn = null;
@@ -340,8 +356,15 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const nextElapsed = prev.session.elapsedSec + 1;
 
         if (prev.session.mode === 'drip') {
-          const rec = prev.recipes.find((r) => r.id === prev.session.recipeId) || prev.recipes[0];
-          const sched = computeDripSchedule(rec, prev.session.doseG * prev.session.ratio, prev.session.isIced);
+          const rec = getEffectiveRecipeFor(prev);
+          const bean = getActiveBeanFor(prev);
+          const sched = computeDripSchedule(
+            rec,
+            prev.session.doseG * prev.session.ratio,
+            prev.session.isIced,
+            bean,
+            prev.session.doseG
+          );
           const curIdx = sched.steps.findIndex((st) => nextElapsed >= st.startSec && nextElapsed < st.endSec);
           if (curIdx > 0 && curIdx !== lastBeepStepRef.current) {
             lastBeepStepRef.current = curIdx;
@@ -385,10 +408,15 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     () => DRIPPERS.find((d) => d.id === state.session.dripperId) || DRIPPERS[0],
     [state.session.dripperId]
   );
-  const activeRecipe = useMemo(
+  const baseRecipe = useMemo(
     () => state.recipes.find((r) => r.id === state.session.recipeId) || state.recipes[0],
     [state.recipes, state.session.recipeId]
   );
+  const activeRecipe = useMemo(() => {
+    const ai = state.session.liveAiRecipe;
+    if (ai && ai.category === state.session.mode) return ai;
+    return baseRecipe;
+  }, [state.session.liveAiRecipe, state.session.mode, baseRecipe]);
 
   const activeDrippers = useMemo(() => getActiveDrippersFor(state), [state.campingMode, state.campingDrippers]);
   const activePourMethods = useMemo(
@@ -414,6 +442,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     activeMachine,
     activeDripper,
     activeRecipe,
+    baseRecipe,
     activeDrippers,
     activePourMethods,
     activeGrinders,
@@ -473,14 +502,27 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
 
     selectBean: (beanId) => {
+      let msg = '';
       updateState((d) => {
         d.session.beanId = beanId;
         d.session.appliedDialIn = null;
         const bean = d.beans.find((b) => b.id === beanId);
-        if (bean && bean.nextDialIn) {
+        if (!bean) return;
+        if (bean.nextDialIn) {
           applyBeanDialInMut(d, bean);
+          msg = `${bean.name} · 이전 맛 피드백 세팅 적용됨`;
+        } else {
+          const rec = d.recipes.find((r) => r.id === d.session.recipeId) || d.recipes[0];
+          const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
+          const m = d.session.mode === 'espresso' ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0] : null;
+          const tempRec = computeRecommendedTempC(bean, d.session.mode, rec, m);
+          d.session.tempC = tempRec.tempC;
+          const spec = getRecipeGrindSpec(g, rec, m, bean, d.session.doseG);
+          d.session.grinderValue = spec.start;
+          msg = `${bean.name} · 권장 수온 ${tempRec.tempC}°C · 분쇄도 자동 적용`;
         }
       });
+      if (msg) showToast(msg);
     },
     applyBeanDialInById: (beanId) => {
       let applied = false;
@@ -492,30 +534,34 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
     revertToRecipeDefaults: () => {
       updateState((d) => {
+        const bean = getActiveBeanFor(d);
         const rec = d.recipes.find((r) => r.id === d.session.recipeId) || d.recipes[0];
         const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
         const m = d.machines.find((x) => x.id === d.session.machineId) || d.machines[0];
         d.session.appliedDialIn = null;
+        d.session.liveAiRecipe = null;
         d.session.ratio = rec.ratio;
-        d.session.tempC = rec.tempC;
+        d.session.tempC = computeRecommendedTempC(bean, rec.category, rec, rec.category === 'espresso' ? m : null).tempC;
         d.session.bypassWaterMl = rec.bypassWaterMl || 0;
         d.session.doseG = getDefaultDoseForMode(d, rec.category, rec, m);
         if (rec.category === 'espresso') {
           d.session.actualYieldG = +(d.session.doseG * d.session.ratio).toFixed(1);
         }
-        const spec = getRecipeGrindSpec(g, rec, m);
+        const spec = getRecipeGrindSpec(g, rec, rec.category === 'espresso' ? m : null, bean, d.session.doseG);
         d.session.grinderValue = spec.start;
       });
-      showToast('레시피 기본값으로 복원했습니다');
+      showToast('원두·레시피 권장 기본값으로 복원했습니다');
     },
 
     selectMode: (mode) => {
       if (state.session.mode === mode) return;
       lastBeepStepRef.current = -1;
       updateState((d) => {
+        const bean = getActiveBeanFor(d);
         d.session.timerRunning = false;
         d.session.mode = mode;
         d.session.appliedDialIn = null;
+        d.session.liveAiRecipe = null;
         d.session.elapsedSec = 0;
         d.session.preInfusionSec = 0;
         d.session.timerFinished = false;
@@ -546,8 +592,8 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (rec) {
           applyRecipeMut(d, rec);
           const activeG = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
-          const activeM = d.machines.find((x) => x.id === d.session.machineId) || d.machines[0];
-          const spec = getRecipeGrindSpec(activeG, rec, activeM);
+          const activeM = mode === 'espresso' ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0] : null;
+          const spec = getRecipeGrindSpec(activeG, rec, activeM, bean, d.session.doseG);
           d.session.grinderValue = spec.start;
           if (activeG.rpm) {
             d.session.grinderRpm = d.prefs.lastRpmByMode[mode] || activeG.rpm;
@@ -560,6 +606,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let switchedFromSimple = false;
       lastBeepStepRef.current = -1;
       updateState((d) => {
+        const bean = getActiveBeanFor(d);
         d.session.timerRunning = false;
         d.session.dripperId = dripperId;
         if (dripperId === 'clever' && d.session.pourMethod === 'simpledrip') {
@@ -574,7 +621,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (candidates.length > 0 && !candidates.some((r) => r.id === d.session.recipeId)) {
           applyRecipeMut(d, candidates[0]);
           const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
-          const spec = getRecipeGrindSpec(g, candidates[0], null);
+          const spec = getRecipeGrindSpec(g, candidates[0], null, bean, d.session.doseG);
           d.session.grinderValue = spec.start;
         }
       });
@@ -585,6 +632,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let switchedFromClever = false;
       lastBeepStepRef.current = -1;
       updateState((d) => {
+        const bean = getActiveBeanFor(d);
         d.session.timerRunning = false;
         d.session.pourMethod = methodId;
         if (methodId === 'simpledrip' && d.session.dripperId === 'clever') {
@@ -599,7 +647,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (candidates[0]) {
           applyRecipeMut(d, candidates[0]);
           const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
-          const spec = getRecipeGrindSpec(g, candidates[0], null);
+          const spec = getRecipeGrindSpec(g, candidates[0], null, bean, d.session.doseG);
           d.session.grinderValue = spec.start;
         }
       });
@@ -608,12 +656,13 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     selectDripTier: (tier) => {
       updateState((d) => {
+        const bean = getActiveBeanFor(d);
         d.session.dripTier = tier;
         const candidates = getFilteredRecipesFor(d);
         if (candidates.length > 0 && !candidates.some((r) => r.id === d.session.recipeId)) {
           applyRecipeMut(d, candidates[0]);
           const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
-          const spec = getRecipeGrindSpec(g, candidates[0], null);
+          const spec = getRecipeGrindSpec(g, candidates[0], null, bean, d.session.doseG);
           d.session.grinderValue = spec.start;
           d.session.appliedDialIn = null;
         }
@@ -622,13 +671,14 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     selectEspTier: (tier) => {
       updateState((d) => {
+        const bean = getActiveBeanFor(d);
         d.session.espTier = tier;
         const candidates = getFilteredRecipesFor(d);
         if (candidates.length > 0 && !candidates.some((r) => r.id === d.session.recipeId)) {
           applyRecipeMut(d, candidates[0]);
           const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
           const m = d.machines.find((x) => x.id === d.session.machineId) || d.machines[0];
-          const spec = getRecipeGrindSpec(g, candidates[0], m);
+          const spec = getRecipeGrindSpec(g, candidates[0], m, bean, d.session.doseG);
           d.session.grinderValue = spec.start;
           d.session.appliedDialIn = null;
         }
@@ -638,15 +688,18 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     selectMachine: (machineId) => {
       let toastMsg = '';
       updateState((d) => {
+        const bean = getActiveBeanFor(d);
         d.session.timerRunning = false;
         d.session.machineId = machineId;
         d.session.appliedDialIn = null;
         const m = d.machines.find((x) => x.id === machineId) || d.machines[0];
-        const curRec = d.recipes.find((r) => r.id === d.session.recipeId) || d.recipes[0];
+        const curRec = getEffectiveRecipeFor(d);
         const nextDose = getDefaultDoseForMode(d, 'espresso', curRec, m);
         d.session.doseG = nextDose;
-        d.session.tempC = d.prefs.lastTempByMode.espresso ?? m.defaultTempC;
+        d.session.tempC = computeRecommendedTempC(bean, 'espresso', curRec, m).tempC;
         d.session.actualYieldG = +(nextDose * d.session.ratio).toFixed(1);
+        const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
+        d.session.grinderValue = getRecipeGrindSpec(g, curRec, m, bean, nextDose).start;
         d.session.elapsedSec = 0;
         d.session.preInfusionSec = 0;
         d.session.timerFinished = false;
@@ -660,13 +713,14 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     selectGrinder: (grinderId) => {
       updateState((d) => {
+        const bean = getActiveBeanFor(d);
         d.session.grinderId = grinderId;
         d.session.appliedDialIn = null;
         d.prefs.lastGrinderByMode[d.session.mode] = grinderId;
         const g = d.grinders.find((x) => x.id === grinderId) || d.grinders[0];
-        const rec = d.recipes.find((r) => r.id === d.session.recipeId) || d.recipes[0];
-        const m = d.machines.find((x) => x.id === d.session.machineId) || d.machines[0];
-        const spec = getRecipeGrindSpec(g, rec, m);
+        const rec = getEffectiveRecipeFor(d);
+        const m = d.session.mode === 'espresso' ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0] : null;
+        const spec = getRecipeGrindSpec(g, rec, m, bean, d.session.doseG);
         d.session.grinderValue = spec.start;
         if (g.rpm) {
           d.session.grinderRpm = d.prefs.lastRpmByMode[d.session.mode] || g.rpm;
@@ -692,19 +746,92 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     applyRecommendedGrind: () => {
       let msg = '';
       updateState((d) => {
+        const bean = getActiveBeanFor(d);
         const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
-        const rec = d.recipes.find((r) => r.id === d.session.recipeId) || d.recipes[0];
-        const m = d.machines.find((x) => x.id === d.session.machineId) || d.machines[0];
-        const spec = getRecipeGrindSpec(g, rec, m);
+        const rec = getEffectiveRecipeFor(d);
+        const m = d.session.mode === 'espresso' ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0] : null;
+        const spec = getRecipeGrindSpec(g, rec, m, bean, d.session.doseG);
         d.session.grinderValue = spec.start;
         msg = `${g.name} 권장 시작값(${formatGrinderVal(g, spec.start)}) 적용됨`;
       });
       if (msg) showToast(msg);
     },
 
+    applyRecommendedTemp: () => {
+      let msg = '';
+      updateState((d) => {
+        const bean = getActiveBeanFor(d);
+        const rec = getEffectiveRecipeFor(d);
+        const m = d.session.mode === 'espresso' ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0] : null;
+        const tempRec = computeRecommendedTempC(bean, d.session.mode, rec, m);
+        d.session.tempC = tempRec.tempC;
+        msg = `원두 권장 수온 ${tempRec.tempC}°C (${tempRec.reason}) 적용됨`;
+      });
+      if (msg) showToast(msg);
+    },
+
+    applyLiveAiRecipe: (aiRecipe) => {
+      lastBeepStepRef.current = -1;
+      updateState((d) => {
+        const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
+        const dec = g.stepSize < 1 ? 1 : 0;
+        d.session.liveAiRecipe = aiRecipe;
+        d.session.ratio = aiRecipe.ratio;
+        d.session.tempC = aiRecipe.tempC;
+        d.session.bypassWaterMl = aiRecipe.bypassWaterMl || 0;
+        if (aiRecipe.category === 'espresso') {
+          d.session.actualYieldG = +(d.session.doseG * aiRecipe.ratio).toFixed(1);
+        }
+        if (typeof aiRecipe.aiRecommendedGrindVal === 'number' && !Number.isNaN(aiRecipe.aiRecommendedGrindVal)) {
+          d.session.grinderValue = Math.max(0, Number(aiRecipe.aiRecommendedGrindVal.toFixed(dec)));
+        }
+        d.session.elapsedSec = 0;
+        d.session.preInfusionSec = 0;
+        d.session.timerRunning = false;
+        d.session.timerFinished = false;
+        d.session.tasteFeedback = '';
+      });
+      showToast(`AI 맞춤 레시피 적용됨 · ${aiRecipe.tempC}°C · 1:${aiRecipe.ratio}`);
+    },
+
+    clearLiveAiRecipe: () => {
+      lastBeepStepRef.current = -1;
+      updateState((d) => {
+        const bean = getActiveBeanFor(d);
+        d.session.liveAiRecipe = null;
+        const rec = d.recipes.find((r) => r.id === d.session.recipeId) || d.recipes[0];
+        if (rec) {
+          applyRecipeMut(d, rec);
+          const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
+          const m = d.session.mode === 'espresso' ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0] : null;
+          d.session.grinderValue = getRecipeGrindSpec(g, rec, m, bean, d.session.doseG).start;
+        }
+      });
+      showToast('기본 프리셋 레시피로 전환했습니다');
+    },
+
+    saveLiveAiRecipeToLibrary: () => {
+      let savedTitle = '';
+      updateState((d) => {
+        const ai = d.session.liveAiRecipe;
+        if (!ai) return;
+        const permanent: Recipe = {
+          ...structuredClone(ai),
+          id: `r_ai_${Date.now()}`,
+          isCustom: true
+        };
+        d.recipes.unshift(permanent);
+        d.session.recipeId = permanent.id;
+        d.session.liveAiRecipe = null;
+        savedTitle = permanent.title;
+      });
+      if (savedTitle) showToast(`"${savedTitle}" 레시피 보관함에 저장됨`);
+    },
+
     selectRecipe: (recipeId) => {
       lastBeepStepRef.current = -1;
       updateState((d) => {
+        const bean = getActiveBeanFor(d);
         d.session.timerRunning = false;
         const rec = d.recipes.find((r) => r.id === recipeId);
         if (!rec) return;
@@ -731,8 +858,8 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         applyRecipeMut(d, rec);
         const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
-        const m = d.machines.find((x) => x.id === d.session.machineId) || d.machines[0];
-        const spec = getRecipeGrindSpec(g, rec, m);
+        const m = rec.category === 'espresso' ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0] : null;
+        const spec = getRecipeGrindSpec(g, rec, m, bean, d.session.doseG);
         d.session.grinderValue = spec.start;
       });
     },
@@ -741,6 +868,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let wasHidden = false;
       lastBeepStepRef.current = -1;
       updateState((d) => {
+        const bean = getActiveBeanFor(d);
         const rec = d.recipes.find((r) => r.id === recipeId);
         if (!rec) return;
         if (rec.category === 'espresso') {
@@ -776,8 +904,8 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         applyRecipeMut(d, rec);
         const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
-        const m = d.machines.find((x) => x.id === d.session.machineId) || d.machines[0];
-        const spec = getRecipeGrindSpec(g, rec, m);
+        const m = rec.category === 'espresso' ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0] : null;
+        const spec = getRecipeGrindSpec(g, rec, m, bean, d.session.doseG);
         d.session.grinderValue = spec.start;
         d.brewStep = 3;
         d.tab = 'brew';
@@ -788,9 +916,26 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     adjustDose: (delta) => {
       updateState((d) => {
+        const bean = getActiveBeanFor(d);
+        const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
+        const m = d.session.mode === 'espresso' ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0] : null;
+        const rec = getEffectiveRecipeFor(d);
+
+        const oldDose = d.session.doseG;
         const step = d.session.mode === 'espresso' ? 0.5 : 1;
-        const next = Math.max(5, Math.min(60, +(d.session.doseG + delta * step).toFixed(1)));
+        const next = Math.max(5, Math.min(60, +(oldDose + delta * step).toFixed(1)));
+        if (next === oldDose) return;
+
+        // 도징량 변화에 따른 분쇄도 권장 시작값 차이를 현재 그라인더 눈금에도 실시간 반영
+        const oldSpec = getRecipeGrindSpec(g, rec, m, bean, oldDose);
+        const newSpec = getRecipeGrindSpec(g, rec, m, bean, next);
+        const grindShift = newSpec.start - oldSpec.start;
+
         d.session.doseG = next;
+        if (grindShift !== 0) {
+          const dec = g.stepSize < 1 ? 1 : 0;
+          d.session.grinderValue = Math.max(0, +(Number(d.session.grinderValue) + grindShift).toFixed(dec));
+        }
         if (d.session.mode === 'espresso') {
           d.prefs.machineDoseMap[d.session.machineId] = next;
           d.session.actualYieldG = +(next * d.session.ratio).toFixed(1);
@@ -876,11 +1021,12 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         d.session.timerRunning = false;
         d.session.timerFinished = true;
         if (d.session.elapsedSec === 0) {
-          const rec = d.recipes.find((r) => r.id === d.session.recipeId) || d.recipes[0];
+          const rec = getEffectiveRecipeFor(d);
+          const bean = getActiveBeanFor(d);
           d.session.elapsedSec =
             d.session.mode === 'espresso'
               ? Math.round(((rec.targetMinSec || 26) + (rec.targetMaxSec || 30)) / 2)
-              : computeDripSchedule(rec, d.session.doseG * d.session.ratio, d.session.isIced).totalSec;
+              : computeDripSchedule(rec, d.session.doseG * d.session.ratio, d.session.isIced, bean, d.session.doseG).totalSec;
         }
         if (d.session.mode === 'espresso') {
           d.session.actualYieldG = +(d.session.doseG * d.session.ratio).toFixed(1);
@@ -908,7 +1054,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
       updateState((d) => {
         const s = d.session;
         const bean = d.beans.find((b) => b.id === s.beanId);
-        const rec = d.recipes.find((r) => r.id === s.recipeId) || d.recipes[0];
+        const rec = getEffectiveRecipeFor(d);
         const g = d.grinders.find((x) => x.id === s.grinderId) || d.grinders[0];
         const m = d.machines.find((x) => x.id === s.machineId) || d.machines[0];
         const drip = DRIPPERS.find((x) => x.id === s.dripperId) || DRIPPERS[0];
@@ -954,7 +1100,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
             bean.nextDialInNote = `${advice.feedbackLabel}: ${advice.changes.join(' · ')}`;
             bean.nextDialIn = {
               mode: s.mode,
-              recipeId: rec.id,
+              recipeId: rec.isAiGenerated ? s.recipeId : rec.id,
               dripperId: s.dripperId,
               pourMethod: s.pourMethod,
               machineId: s.machineId,
@@ -999,12 +1145,20 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
 
     addBean: (bean) => {
+      let recTemp = 92;
       updateState((d) => {
         d.beans.unshift(bean);
         d.session.beanId = bean.id;
+        d.session.appliedDialIn = null;
+        const rec = getEffectiveRecipeFor(d);
+        const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
+        const m = d.session.mode === 'espresso' ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0] : null;
+        recTemp = computeRecommendedTempC(bean, d.session.mode, rec, m).tempC;
+        d.session.tempC = recTemp;
+        d.session.grinderValue = getRecipeGrindSpec(g, rec, m, bean, d.session.doseG).start;
       });
       setModal(null);
-      showToast(`${bean.name} 등록 완료`);
+      showToast(`${bean.name} 등록 완료 · 권장 수온 ${recTemp}°C 적용됨`);
     },
 
     deleteBean: (beanId) => {

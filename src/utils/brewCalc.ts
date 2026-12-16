@@ -2,10 +2,12 @@ import type {
   AppState,
   Bean,
   BrewMode,
+  DripperDef,
   DripStep,
   EspressoMachine,
   Grinder,
   GrindZoneKey,
+  PourMethodId,
   Recipe
 } from '../types';
 import { GRIND_ZONE_META } from '../data/equipment';
@@ -43,6 +45,80 @@ export function beanFreshness(bean: Bean): FreshnessBadge {
   return { label: `D+${diff} 풍미 주의`, tone: 'muted', days: diff };
 }
 
+export interface RecommendedTempResult {
+  tempC: number;
+  reason: string;
+  roastBaseC: number;
+  processDeltaC: number;
+}
+
+/**
+ * 원두 배전도 · 가공방식 · 추출 모드에 따른 최적 추출 수온 자동 계산
+ */
+export function computeRecommendedTempC(
+  bean: Bean | undefined,
+  mode: BrewMode,
+  recipe?: Recipe,
+  machine?: EspressoMachine | null
+): RecommendedTempResult {
+  if (!bean) {
+    const fallback = mode === 'espresso' ? (machine?.defaultTempC ?? recipe?.tempC ?? 93) : (recipe?.tempC ?? 92);
+    return {
+      tempC: fallback,
+      reason: '기본 레시피 기준 수온',
+      roastBaseC: fallback,
+      processDeltaC: 0
+    };
+  }
+
+  const roast = (bean.roastLevel || '중배전').trim();
+  const proc = (bean.process || '워시드').trim();
+
+  let roastBaseC = mode === 'espresso' ? 92 : 91;
+  if (mode === 'drip') {
+    if (roast.includes('약배전') && !roast.includes('중약')) roastBaseC = 94;
+    else if (roast.includes('중약')) roastBaseC = 92;
+    else if (roast.includes('중강')) roastBaseC = 88;
+    else if (roast.includes('강배전')) roastBaseC = 86;
+    else roastBaseC = 90; // 중배전
+  } else {
+    if (roast.includes('약배전') && !roast.includes('중약')) roastBaseC = 94;
+    else if (roast.includes('중약')) roastBaseC = 93;
+    else if (roast.includes('중강')) roastBaseC = 90;
+    else if (roast.includes('강배전')) roastBaseC = 88;
+    else roastBaseC = 92; // 중배전
+  }
+
+  let processDeltaC = 0;
+  if (proc.includes('애너로빅')) processDeltaC = mode === 'drip' ? -2 : -1;
+  else if (proc.includes('디카페인')) processDeltaC = mode === 'drip' ? -2 : -1;
+  else if (proc.includes('내추럴')) processDeltaC = -1;
+  else if (proc.includes('허니') && mode === 'drip') processDeltaC = -1;
+
+  // 레시피 특수 성향 (예: 터보샷/리스트레토 등)은 미세 반영하되 원두 특성을 우선
+  let recipeDeltaC = 0;
+  if (recipe?.id === 'esp_turbo' && roastBaseC > 91) {
+    recipeDeltaC = -1;
+  }
+
+  const minC = mode === 'espresso' ? 87 : 84;
+  const maxC = mode === 'espresso' ? 96 : 96;
+  const tempC = Math.max(minC, Math.min(maxC, roastBaseC + processDeltaC + recipeDeltaC));
+
+  const parts: string[] = [roast];
+  if (proc) parts.push(proc);
+  if (processDeltaC < 0) parts.push(`${processDeltaC}°C 보정`);
+  else if (roast.includes('약배전') && !roast.includes('중약')) parts.push('고온 추출');
+  else if (roast.includes('중강') || roast.includes('강배전')) parts.push('저온 부드럽게');
+
+  return {
+    tempC,
+    reason: parts.join(' · '),
+    roastBaseC,
+    processDeltaC
+  };
+}
+
 export interface BuiltDripStep extends DripStep {
   idx: number;
   startSec: number;
@@ -56,26 +132,98 @@ export interface DripSchedule {
   iceGrams: number;
   totalSec: number;
   steps: BuiltDripStep[];
+  adaptNotes: string[];
 }
 
-export function computeDripSchedule(recipe: Recipe, totalWaterMl: number, isIced: boolean): DripSchedule {
+/**
+ * 원두(숙성도·배전도·가공방식) + 도징량 + ICE 여부에 따라 실시간으로 푸어 스케줄 계산
+ */
+export function computeDripSchedule(
+  recipe: Recipe,
+  totalWaterMl: number,
+  isIced: boolean,
+  bean?: Bean,
+  doseG?: number
+): DripSchedule {
   const hotWater = isIced ? Math.round(totalWaterMl * 0.6) : Math.round(totalWaterMl);
   const iceGrams = isIced ? Math.round(totalWaterMl * 0.4) : 0;
-  const steps = recipe.steps || [];
+  const baseSteps = recipe.steps || [];
+  const adaptNotes: string[] = [];
+
+  // AI 실시간 생성 레시피는 이미 현재 원두·도징량 기준으로 시간이 짜여 있으므로 그대로 사용
+  const isAi = Boolean(recipe.isAiGenerated);
+  const effectiveDose = doseG != null && doseG > 0 ? doseG : recipe.doseG;
+  const doseDiff = effectiveDose - (recipe.doseG || 16);
+
+  let bloomTimeDelta = 0;
+  let pourTimeDelta = 0;
+  let bloomExtraTip = '';
+  let finishExtraTip = '';
+
+  if (!isAi) {
+    if (bean) {
+      const fresh = beanFreshness(bean);
+      if (fresh.days != null && fresh.days <= 4) {
+        bloomTimeDelta += 10;
+        bloomExtraTip = ` (D+${fresh.days} 신선 원두 · 가스 배출을 위해 뜸 +10초)`;
+        adaptNotes.push(`가스배출기 D+${fresh.days} · 뜸 +10초 연장`);
+      } else if (fresh.days != null && fresh.days >= 22) {
+        bloomTimeDelta -= 5;
+        adaptNotes.push(`숙성 D+${fresh.days} · 뜸 -5초 단축`);
+      }
+
+      if (bean.roastLevel.includes('중강') || bean.roastLevel.includes('강배전')) {
+        finishExtraTip = ' · 중강/강배전은 물줄기를 낮게 중앙 위주로 마무리';
+        adaptNotes.push(`${bean.roastLevel} · 저교반 부드러운 주수`);
+      } else if (bean.roastLevel.includes('약배전') && !bean.roastLevel.includes('중약')) {
+        finishExtraTip = ' · 약배전 수율 확보를 위해 부드럽게 1회 스월링';
+      }
+    }
+
+    if (Math.abs(doseDiff) >= 3) {
+      // 도징량이 기준보다 4g 늘어날 때마다 각 푸어 대기시간 +5초 (베드 두께 반영)
+      pourTimeDelta = Math.max(-10, Math.min(18, Math.round(doseDiff * 1.2)));
+      adaptNotes.push(
+        doseDiff > 0
+          ? `도징 ${effectiveDose}g (+${fmtNum(doseDiff, 0)}g) · 추출 시간 자동 연장`
+          : `도징 ${effectiveDose}g (${fmtNum(doseDiff, 0)}g) · 소량 빠른 물빠짐 반영`
+      );
+    }
+  }
+
   let cumTime = 0;
   let cumWater = 0;
-  const built: BuiltDripStep[] = steps.map((st, idx) => {
+  const built: BuiltDripStep[] = baseSteps.map((st, idx) => {
+    const isBloom = idx === 0;
+    const isLast = idx === baseSteps.length - 1;
+    let duration = st.durationSec;
+    if (!isAi) {
+      if (isBloom) {
+        duration = Math.max(20, st.durationSec + bloomTimeDelta);
+      } else {
+        duration = Math.max(15, st.durationSec + Math.round(pourTimeDelta / Math.max(1, baseSteps.length - 1)));
+      }
+    }
+
     const startSec = cumTime;
-    const endSec = cumTime + st.durationSec;
-    const isLastPour = idx === steps.length - 1;
+    const endSec = cumTime + duration;
     let pourG = Math.round(hotWater * st.waterRatio);
-    if (isLastPour && st.waterRatio > 0) {
+    if (isLast && st.waterRatio > 0) {
       pourG = Math.max(0, hotWater - cumWater);
     }
     cumWater = Math.min(hotWater, cumWater + pourG);
     cumTime = endSec;
+
+    let tip = st.tip;
+    if (!isAi) {
+      if (isBloom && bloomExtraTip) tip = `${tip}${bloomExtraTip}`;
+      if (isLast && finishExtraTip) tip = `${tip}${finishExtraTip}`;
+    }
+
     return {
       ...st,
+      durationSec: duration,
+      tip,
       idx,
       startSec,
       endSec,
@@ -83,7 +231,8 @@ export function computeDripSchedule(recipe: Recipe, totalWaterMl: number, isIced
       cumWater
     };
   });
-  return { hotWater, iceGrams, totalSec: cumTime || 180, steps: built };
+
+  return { hotWater, iceGrams, totalSec: cumTime || 180, steps: built, adaptNotes };
 }
 
 export interface RecipeGrindSpec {
@@ -95,12 +244,25 @@ export interface RecipeGrindSpec {
   short: string;
   micron: string;
   basketTip: string;
+  adjustments: string[];
 }
 
+function quantizeStep(grinder: Grinder, rawDelta: number): number {
+  const step = grinder.stepSize;
+  const dec = step < 1 ? 1 : 0;
+  const snapped = Math.round(rawDelta / step) * step;
+  return Number(snapped.toFixed(dec));
+}
+
+/**
+ * 그라인더 + 레시피 + 머신 + 원두(배전도/가공) + 도징량(g)을 모두 반영한 정밀 분쇄도 구간 계산
+ */
 export function getRecipeGrindSpec(
   grinder: Grinder,
   recipe: Recipe | undefined,
-  machine: EspressoMachine | null
+  machine: EspressoMachine | null,
+  bean?: Bean,
+  doseG?: number
 ): RecipeGrindSpec {
   const isEsp = recipe ? recipe.category === 'espresso' : false;
   const zoneKey: GrindZoneKey = recipe?.grindZone || (isEsp ? 'esp_std' : 'drip_med');
@@ -124,13 +286,89 @@ export function getRecipeGrindSpec(
     start = baseDef;
   }
 
+  const adjustments: string[] = [];
+  let totalShift = 0;
+
+  // 1. 51mm 딥 바스켓 보정 (에스프레소)
   let basketTip = '';
   if (isEsp && machine && machine.portafilterMm <= 51) {
     const shift = grinder.stepSize < 1 ? grinder.stepSize : Math.max(1, Math.round(grinder.dialStepFine / 2));
-    min = +(min + shift).toFixed(dec);
-    max = +(max + shift).toFixed(dec);
-    start = +(start + shift).toFixed(dec);
+    totalShift += shift;
     basketTip = '51mm 딥 바스켓(15g) 보정: 58mm 대비 소폭 굵게 세팅 권장';
+    adjustments.push('51mm 바스켓 굵게');
+  }
+
+  // 2. 원두량(도징) 실시간 보정
+  if (doseG != null && doseG > 0) {
+    const baseDose = isEsp ? (machine?.recommendedDoseG ?? recipe?.doseG ?? 18) : (recipe?.doseG ?? 16);
+    const doseDiff = +(doseG - baseDose).toFixed(1);
+
+    if (isEsp) {
+      // 에스프레소: 기준 도징 대비 1g 증가 → 베드 저항 커짐 → 0.5 dialStepFine 굵게
+      if (Math.abs(doseDiff) >= 0.5) {
+        const raw = (doseDiff / 1.5) * grinder.dialStepFine;
+        let shift = quantizeStep(grinder, raw);
+        if (shift === 0 && Math.abs(doseDiff) >= 1) {
+          shift = doseDiff > 0 ? grinder.stepSize : -grinder.stepSize;
+        }
+        if (shift !== 0) {
+          totalShift += shift;
+          const sign = doseDiff > 0 ? '+' : '';
+          adjustments.push(`도징 ${doseG}g(${sign}${doseDiff}g) ${shift > 0 ? '굵게' : '곱게'}`);
+        }
+      }
+    } else {
+      // 핸드드립: 기준 도징 대비 3g 증가 → 물빠짐 저항 증가 → 0.5 dialStepFine 굵게
+      if (Math.abs(doseDiff) >= 2) {
+        const raw = (doseDiff / 4) * grinder.dialStepFine;
+        let shift = quantizeStep(grinder, raw);
+        if (shift === 0 && Math.abs(doseDiff) >= 2) {
+          shift = doseDiff > 0 ? grinder.stepSize : -grinder.stepSize;
+        }
+        if (shift !== 0) {
+          totalShift += shift;
+          const sign = doseDiff > 0 ? '+' : '';
+          adjustments.push(`도징 ${doseG}g(${sign}${fmtNum(doseDiff, 0)}g) ${shift > 0 ? '굵게' : '곱게'}`);
+        }
+      }
+    }
+  }
+
+  // 3. 원두 배전도 · 가공방식 보정
+  if (bean) {
+    const roast = bean.roastLevel || '';
+    const proc = bean.process || '';
+    const unitDelta = Math.max(grinder.stepSize, quantizeStep(grinder, grinder.dialStepFine * 0.5));
+
+    if (roast.includes('약배전') && !roast.includes('중약')) {
+      totalShift -= unitDelta;
+      adjustments.push('약배전 소폭 곱게');
+    } else if (roast.includes('강배전') && !roast.includes('중강')) {
+      totalShift += unitDelta * 2;
+      adjustments.push('강배전 굵게');
+    } else if (roast.includes('중강')) {
+      totalShift += unitDelta;
+      adjustments.push('중강배전 소폭 굵게');
+    }
+
+    if (proc.includes('디카페인') || proc.includes('애너로빅')) {
+      totalShift += unitDelta;
+      adjustments.push(`${proc} 미분 완화(굵게)`);
+    }
+  }
+
+  const finalShift = Number(totalShift.toFixed(dec));
+  min = Math.max(0, +(min + finalShift).toFixed(dec));
+  max = Math.max(min + grinder.stepSize, +(max + finalShift).toFixed(dec));
+  start = Math.max(0, +(start + finalShift).toFixed(dec));
+
+  // AI 레시피가 직접 지정한 권장 눈금이 있다면 시작값으로 존중
+  if (recipe?.isAiGenerated && typeof recipe.aiRecommendedGrindVal === 'number' && !Number.isNaN(recipe.aiRecommendedGrindVal)) {
+    const aiVal = Math.max(0, Number(recipe.aiRecommendedGrindVal.toFixed(dec)));
+    start = aiVal;
+    if (aiVal < min) min = Math.max(0, +(aiVal - grinder.dialStepFine).toFixed(dec));
+    if (aiVal > max) max = +(aiVal + grinder.dialStepFine).toFixed(dec);
+    adjustments.unshift(`AI 추천 ${formatGrinderVal(grinder, aiVal)}`);
   }
 
   return {
@@ -141,7 +379,79 @@ export function getRecipeGrindSpec(
     label: meta.label,
     short: meta.short,
     micron: meta.micron,
-    basketTip
+    basketTip,
+    adjustments
+  };
+}
+
+/**
+ * 현재 브루잉 설정 조합을 식별하는 컨텍스트 키 (AI 레시피 최신 여부 판별용)
+ */
+export function buildLiveContextKey(params: {
+  beanId?: string;
+  mode: BrewMode;
+  dripperId: string;
+  pourMethod: PourMethodId;
+  machineId: string;
+  grinderId: string;
+  doseG: number;
+  isIced: boolean;
+}): string {
+  return [
+    params.beanId || 'none',
+    params.mode,
+    params.mode === 'drip' ? `${params.dripperId}:${params.pourMethod}` : params.machineId,
+    params.grinderId,
+    params.doseG,
+    params.isIced ? 'ice' : 'hot'
+  ].join('|');
+}
+
+export interface LiveAdaptSummary {
+  headline: string;
+  bullets: string[];
+}
+
+export function computeLiveAdaptSummary(params: {
+  bean?: Bean;
+  doseG: number;
+  mode: BrewMode;
+  dripper: DripperDef;
+  pourMethod: PourMethodId;
+  machine: EspressoMachine;
+  recipe: Recipe;
+  tempRec: RecommendedTempResult;
+  grindSpec: RecipeGrindSpec;
+}): LiveAdaptSummary {
+  const { bean, doseG, mode, dripper, pourMethod, machine, tempRec, grindSpec } = params;
+  const bullets: string[] = [];
+
+  if (bean) {
+    const fresh = beanFreshness(bean);
+    bullets.push(`수온 ${tempRec.tempC}°C (${tempRec.reason})`);
+    if (fresh.days != null) {
+      if (fresh.days <= 4) bullets.push(`로스팅 D+${fresh.days} · 가스배출기 뜸 시간 자동 연장`);
+      else if (fresh.days <= 21) bullets.push(`로스팅 D+${fresh.days} · 숙성 적기 표준 추출`);
+      else bullets.push(`로스팅 D+${fresh.days} · 향미 손실 방지를 위해 뜸 단축`);
+    }
+  }
+  if (grindSpec.adjustments.length > 0) {
+    bullets.push(`분쇄도 자동 보정: ${grindSpec.adjustments.join(', ')}`);
+  }
+  if (mode === 'drip' && pourMethod === 'simpledrip') {
+    bullets.push('TIMEMORE SimpleDrip 13홀 샤워 주수 기준');
+  } else if (mode === 'espresso' && machine.portafilterMm <= 51) {
+    bullets.push(`${machine.name} (51mm · ${machine.pressureBar}bar) 수동 압력 프로파일`);
+  }
+
+  const equipLabel =
+    mode === 'drip'
+      ? `${dripper.name}${pourMethod === 'simpledrip' ? ' + SimpleDrip' : ''}`
+      : machine.name;
+
+  return {
+    headline: `${bean?.name || '선택 원두'} · ${doseG}g · ${equipLabel}`,
+    bullets
   };
 }
 
@@ -169,7 +479,7 @@ export function computeDialInAdvice(
   const fineVal = Math.max(0, +(curVal - grinder.dialStepFine).toFixed(dec));
   const coarseVal = +(curVal + grinder.dialStepFine).toFixed(dec);
   const nextTempUp = Math.min(98, s.tempC + 1);
-  const nextTempDown = Math.max(85, s.tempC - 1);
+  const nextTempDown = Math.max(84, s.tempC - 1);
   const ratioStep = s.mode === 'espresso' ? 0.2 : 1.0;
 
   if (fb === 'under') {

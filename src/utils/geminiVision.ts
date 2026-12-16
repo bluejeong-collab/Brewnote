@@ -72,7 +72,7 @@ function scoreGeminiModel(modelId: string): number {
   return score;
 }
 
-async function discoverCandidateModels(cleanKey: string): Promise<{ models: string[]; authError?: string }> {
+export async function discoverCandidateModels(cleanKey: string): Promise<{ models: string[]; authError?: string }> {
   const keyHash = cleanKey.slice(0, 8) + ':' + cleanKey.slice(-4);
   if (cachedDiscoveredModels && cachedDiscoveredModels.keyHash === keyHash && cachedDiscoveredModels.models.length > 0) {
     return { models: cachedDiscoveredModels.models };

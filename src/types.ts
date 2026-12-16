@@ -112,6 +112,13 @@ export interface Recipe {
   techniques?: string[];
   desc: string;
   isCustom?: boolean;
+  isAiGenerated?: boolean;
+  aiModel?: string;
+  aiSummary?: string;
+  aiBaristaTips?: string[];
+  aiRecommendedGrindVal?: number;
+  aiGrindAdvice?: string;
+  aiContextKey?: string;
   steps?: DripStep[];
   phases?: EspressoPhase[];
 }
@@ -220,6 +227,7 @@ export interface BrewSession {
   tdsPercent: string;
   showEyCalc: boolean;
   appliedDialIn: AppliedDialInBanner | null;
+  liveAiRecipe?: Recipe | null;
   elapsedSec: number;
   preInfusionSec: number;
   timerRunning: boolean;

@@ -24,7 +24,7 @@ export const TimerPanel: React.FC = () => {
   const isDrip = s.mode === 'drip';
   const totalWater = Math.round(s.doseG * s.ratio);
   const targetYieldG = +(s.doseG * s.ratio).toFixed(1);
-  const sched = isDrip ? computeDripSchedule(activeRecipe, totalWater, s.isIced) : null;
+  const sched = isDrip ? computeDripSchedule(activeRecipe, totalWater, s.isIced, activeBean, s.doseG) : null;
 
   const targetSec = isDrip ? sched!.totalSec : activeRecipe.targetMaxSec || 32;
   const progress = Math.min(1, s.elapsedSec / Math.max(1, targetSec));
@@ -61,7 +61,7 @@ export const TimerPanel: React.FC = () => {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span
-                className="text-xs font-bold px-2 py-0.5 rounded-[2px] tabular border"
+                className="text-xs font-bold px-2 py-0.5 rounded-[2px] tabular border shrink-0"
                 style={{
                   borderColor: 'var(--bn-accent)',
                   background: 'var(--bn-accent-soft)',
@@ -71,9 +71,21 @@ export const TimerPanel: React.FC = () => {
                 04
               </span>
               <h2 className="text-lg font-bold text-[#f5f5f3] truncate">{activeRecipe.title}</h2>
+              {activeRecipe.isAiGenerated && (
+                <span
+                  className="text-[11px] font-bold px-1.5 py-0.5 rounded-[2px] border shrink-0"
+                  style={{
+                    borderColor: 'var(--bn-accent)',
+                    color: 'var(--bn-accent)',
+                    background: 'var(--bn-accent-soft)'
+                  }}
+                >
+                  AI
+                </span>
+              )}
             </div>
             <div className="text-xs text-[#9a9aa6] mt-1 truncate">
-              {activeBean?.name || '원두 미선택'} ·{' '}
+              {activeBean?.name || '원두 미선택'} · {s.doseG}g · {s.tempC}°C ·{' '}
               {isDrip
                 ? `${activeDripper.name}${s.pourMethod === 'simpledrip' ? ' + SimpleDrip' : ''}`
                 : activeMachine.name}{' '}
