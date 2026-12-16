@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useBrew } from '../context/BrewContext';
 import { DRIP_TIERS, ESP_TIERS } from '../data/equipment';
 import {
@@ -43,14 +43,31 @@ const ESP_TIER_LABELS: Record<string, string> = {
   drink: '베이스 음료'
 };
 
-const STEP_META: Array<{ id: BrewStep; num: string; short: string; title: string }> = [
-  { id: 1, num: '01', short: '원두·용량', title: '원두 및 원두 용량 선택' },
-  { id: 2, num: '02', short: '모드·온도', title: '모드 · HOT / ICE 선택' },
-  { id: 3, num: '03', short: '장비', title: '추출 장비 선택' },
-  { id: 4, num: '04', short: '레시피', title: '레시피 선택' },
-  { id: 5, num: '05', short: '추출세팅', title: '추출 레시피 · 세팅 공유' },
-  { id: 6, num: '06', short: '추출·기록', title: '추출 및 기록' }
+const STEP_META: Array<{ id: BrewStep; num: string; short: string }> = [
+  { id: 1, num: '01', short: '원두·용량' },
+  { id: 2, num: '02', short: '모드·온도' },
+  { id: 3, num: '03', short: '장비' },
+  { id: 4, num: '04', short: '레시피' },
+  { id: 5, num: '05', short: '추출세팅' },
+  { id: 6, num: '06', short: '추출·기록' }
 ];
+
+function compactGearName(name: string): string {
+  return name
+    .replace(/^1Zpresso\s+/i, '')
+    .replace(/^말코닉\s+/, '')
+    .replace(/^타임모어\s+/, '')
+    .replace(/^킹그라인더\s+/, '')
+    .replace(/^브레빌\s+/, '브레빌')
+    .replace(/\s*Ver\.?\s*2/i, '')
+    .trim();
+}
+
+function compactBeanName(name?: string): string {
+  if (!name) return '미선택';
+  const clean = name.replace(/\s*(워시드|내추럴|허니|애너로빅|블렌드)$/g, '').trim();
+  return clean.length > 9 ? `${clean.slice(0, 8)}…` : clean || name;
+}
 
 function useIsUnfolded(simMode: SimMode): boolean {
   const [viewportWide, setViewportWide] = useState<boolean>(() =>
@@ -132,14 +149,49 @@ export const BrewTab: React.FC = () => {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
   const [aiStyleHint, setAiStyleHint] = useState('');
+  const [expandedRecipeIds, setExpandedRecipeIds] = useState<Record<string, boolean>>({});
+
+  // Section refs for guided scroll-down within each step
+  const doseSectionRef = useRef<HTMLDivElement | null>(null);
+  const step2CardRef = useRef<HTMLElement | null>(null);
+  const tempStyleSectionRef = useRef<HTMLDivElement | null>(null);
+  const pourMethodSectionRef = useRef<HTMLDivElement | null>(null);
+  const grinderSectionRef = useRef<HTMLDivElement | null>(null);
+  const step4CardRef = useRef<HTMLElement | null>(null);
+  const autoNavTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (autoNavTimerRef.current) window.clearTimeout(autoNavTimerRef.current);
+    };
+  }, []);
 
   const isUnfolded = useIsUnfolded(state.simMode);
   const step: BrewStep = state.brewStep || 1;
   const spread: 1 | 2 | 3 = step <= 2 ? 1 : step <= 4 ? 2 : 3;
 
   const goStep = (next: BrewStep) => {
+    if (autoNavTimerRef.current) {
+      window.clearTimeout(autoNavTimerRef.current);
+      autoNavTimerRef.current = null;
+    }
     setBrewStep(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const scrollToRef = (ref: React.RefObject<HTMLElement | null>) => {
+    window.requestAnimationFrame(() => {
+      ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  };
+
+  const scheduleStepAdvance = (next: BrewStep) => {
+    if (autoNavTimerRef.current) window.clearTimeout(autoNavTimerRef.current);
+    autoNavTimerRef.current = window.setTimeout(() => {
+      autoNavTimerRef.current = null;
+      setBrewStep(next);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }, 180);
   };
 
   const handlePrev = () => {
@@ -158,6 +210,10 @@ export const BrewTab: React.FC = () => {
     } else if (step < 6) {
       goStep((step + 1) as BrewStep);
     }
+  };
+
+  const toggleRecipeDesc = (recipeId: string) => {
+    setExpandedRecipeIds((prev) => ({ ...prev, [recipeId]: !prev[recipeId] }));
   };
 
   const s = state.session;
@@ -223,6 +279,62 @@ export const BrewTab: React.FC = () => {
     grindSpec
   });
 
+  // Guided step selection handlers (scroll down to next option / auto-advance on last option)
+  const handleSelectBeanGuided = (beanId: string) => {
+    selectBean(beanId);
+    scrollToRef(doseSectionRef);
+  };
+
+  const handleSelectDosePresetGuided = (presetG: number) => {
+    const stepUnit = isDrip ? 1 : 0.5;
+    const diffSteps = Math.round((presetG - s.doseG) / stepUnit);
+    if (diffSteps !== 0) adjustDose(diffSteps);
+    if (isUnfolded) {
+      scrollToRef(step2CardRef);
+    } else {
+      scheduleStepAdvance(2);
+    }
+  };
+
+  const handleSelectModeGuided = (mode: 'drip' | 'espresso') => {
+    selectMode(mode);
+    scrollToRef(tempStyleSectionRef);
+  };
+
+  const handleSelectTempStyleGuided = (isIced: boolean) => {
+    toggleIced(isIced);
+    scheduleStepAdvance(3);
+  };
+
+  const handleSelectDripperGuided = (dripperId: string) => {
+    selectDripper(dripperId);
+    scrollToRef(pourMethodSectionRef);
+  };
+
+  const handleSelectPourMethodGuided = (methodId: 'kettle' | 'simpledrip') => {
+    selectPourMethod(methodId);
+    scrollToRef(grinderSectionRef);
+  };
+
+  const handleSelectMachineGuided = (machineId: string) => {
+    selectMachine(machineId);
+    scrollToRef(grinderSectionRef);
+  };
+
+  const handleSelectGrinderGuided = (grinderId: string) => {
+    selectGrinder(grinderId);
+    if (isUnfolded) {
+      scrollToRef(step4CardRef);
+    } else {
+      scheduleStepAdvance(4);
+    }
+  };
+
+  const handleSelectRecipeGuided = (recipeId: string) => {
+    selectRecipe(recipeId);
+    scheduleStepAdvance(5);
+  };
+
   const handleGenerateAiRecipe = async () => {
     const key = getSavedGeminiApiKey();
     if (!key) {
@@ -251,6 +363,7 @@ export const BrewTab: React.FC = () => {
         key
       );
       applyLiveAiRecipe(res.recipe);
+      scheduleStepAdvance(5);
     } catch (e) {
       setAiError(e instanceof Error ? e.message : 'AI 맞춤 레시피 생성에 실패했습니다.');
     } finally {
@@ -300,6 +413,20 @@ export const BrewTab: React.FC = () => {
     }
   };
 
+  // Compact selected values displayed directly inside the top 6 step buttons
+  const stepSelectedValues: Record<BrewStep, string> = {
+    1: `${compactBeanName(activeBean?.name)} · ${s.doseG}g`,
+    2: `${isDrip ? '브루잉' : '에스프레소'} · ${s.isIced ? 'ICE' : 'HOT'}`,
+    3: `${isDrip ? activeDripper.name : compactGearName(activeMachine.name)} · ${compactGearName(activeGrinder.name)}`,
+    4: isAiActive ? 'AI 맞춤' : activeRecipe.title,
+    5: `${s.tempC}°C · ${formatGrinderVal(activeGrinder, s.grinderValue)}`,
+    6: s.timerRunning
+      ? fmtTime(s.elapsedSec)
+      : isDrip
+        ? `${totalWaterMl}ml`
+        : `${fmtNum(targetYieldG, 0)}g`
+  };
+
   // --- STEP 01: BEAN & DOSE SELECTION ---
   const step1Card = (
     <section className="bn-card p-4 sm:p-5 space-y-4 min-w-0 max-w-full overflow-hidden">
@@ -336,7 +463,7 @@ export const BrewTab: React.FC = () => {
                 <button
                   key={bean.id}
                   type="button"
-                  onClick={() => selectBean(bean.id)}
+                  onClick={() => handleSelectBeanGuided(bean.id)}
                   className="text-left p-3.5 rounded transition cursor-pointer"
                   style={{
                     background: selected ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)',
@@ -468,40 +595,33 @@ export const BrewTab: React.FC = () => {
       )}
 
       {/* Bean Dose Control right inside Step 01 */}
-      <div className="pt-3.5 border-t space-y-2.5" style={{ borderColor: 'var(--bn-border)' }}>
+      <div
+        ref={doseSectionRef}
+        className="pt-3.5 border-t space-y-2.5"
+        style={{ borderColor: 'var(--bn-border)' }}
+      >
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs text-[#9a9aa6] font-semibold">
             원두 용량 (도징){hasSavedDose ? ' · 기본값 저장됨' : ''}
           </span>
-          <span className="text-xs text-[#9a9aa6] tabular">
-            {isDrip ? `예상 물량 ${totalWaterMl}ml` : `예상 샷 ${fmtNum(targetYieldG, 1)}g`}
-          </span>
+          <span className="text-xs text-[#8e8e98]">프리셋 선택 시 다음 단계로 이동</span>
         </div>
 
         <div className="bn-subcard p-3.5 flex items-center justify-between gap-3 flex-wrap">
-          <div className="min-w-0 space-y-2">
-            <div className="text-xs text-[#9a9aa6]">
-              설정한 원두량에 맞춰 레시피 물량과 그라인딩 눈금이 자동 보정됩니다
-            </div>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {(isDrip ? [15, 18, 20, 24] : [14, 15, 18, 20]).map((presetG) => {
-                const active = Math.abs(s.doseG - presetG) < 0.05;
-                const stepUnit = isDrip ? 1 : 0.5;
-                return (
-                  <button
-                    key={presetG}
-                    type="button"
-                    onClick={() => {
-                      const diffSteps = Math.round((presetG - s.doseG) / stepUnit);
-                      if (diffSteps !== 0) adjustDose(diffSteps);
-                    }}
-                    className={`bn-pill px-2.5 py-1 text-xs tabular ${active ? 'active' : ''}`}
-                  >
-                    {presetG}g
-                  </button>
-                );
-              })}
-            </div>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {(isDrip ? [15, 18, 20, 24] : [14, 15, 18, 20]).map((presetG) => {
+              const active = Math.abs(s.doseG - presetG) < 0.05;
+              return (
+                <button
+                  key={presetG}
+                  type="button"
+                  onClick={() => handleSelectDosePresetGuided(presetG)}
+                  className={`bn-pill px-3 py-1.5 text-xs tabular ${active ? 'active' : ''}`}
+                >
+                  {presetG}g
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -530,7 +650,10 @@ export const BrewTab: React.FC = () => {
 
   // --- STEP 02: MODE (BREWING / ESPRESSO) & HOT / ICE ---
   const step2Card = (
-    <section className="bn-card p-4 sm:p-5 space-y-5 min-w-0 max-w-full overflow-hidden">
+    <section
+      ref={step2CardRef}
+      className="bn-card p-4 sm:p-5 space-y-5 min-w-0 max-w-full overflow-hidden"
+    >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <StepNumBadge num="02" />
@@ -544,7 +667,7 @@ export const BrewTab: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <button
             type="button"
-            onClick={() => selectMode('drip')}
+            onClick={() => handleSelectModeGuided('drip')}
             className="text-left p-4 rounded transition cursor-pointer space-y-1.5"
             style={{
               background: isDrip ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)',
@@ -566,7 +689,7 @@ export const BrewTab: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => selectMode('espresso')}
+            onClick={() => handleSelectModeGuided('espresso')}
             className="text-left p-4 rounded transition cursor-pointer space-y-1.5"
             style={{
               background: !isDrip ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)',
@@ -588,13 +711,20 @@ export const BrewTab: React.FC = () => {
         </div>
       </div>
 
-      {/* HOT / ICE Selection */}
-      <div className="pt-4 border-t space-y-2.5" style={{ borderColor: 'var(--bn-border)' }}>
-        <div className="text-xs text-[#9a9aa6] font-semibold">음용 스타일 (HOT / ICE)</div>
+      {/* HOT / ICE Selection (Last option of Step 02 → auto-advance to Step 03) */}
+      <div
+        ref={tempStyleSectionRef}
+        className="pt-4 border-t space-y-2.5"
+        style={{ borderColor: 'var(--bn-border)' }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-[#9a9aa6] font-semibold">음용 스타일 (HOT / ICE)</span>
+          <span className="text-xs text-[#8e8e98]">선택 시 장비 단계로 자동 이동</span>
+        </div>
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
-            onClick={() => toggleIced(false)}
+            onClick={() => handleSelectTempStyleGuided(false)}
             className="text-left p-4 rounded transition cursor-pointer space-y-1.5"
             style={{
               background: !s.isIced ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)',
@@ -606,13 +736,13 @@ export const BrewTab: React.FC = () => {
               <span className="text-base font-bold text-[#f5f5f3]">HOT</span>
             </div>
             <div className="text-xs text-[#9a9aa6] leading-relaxed">
-              {isDrip ? '표준 비율 온수 추출 · 향미·바디 밸런스' : '따뜻한 샷 · 핫 롱블랙 · 아메리카노'}
+              {isDrip ? '표준 비율 온수 추출' : '따뜻한 샷 · 롱블랙 · 아메리카노'}
             </div>
           </button>
 
           <button
             type="button"
-            onClick={() => toggleIced(true)}
+            onClick={() => handleSelectTempStyleGuided(true)}
             className="text-left p-4 rounded transition cursor-pointer space-y-1.5"
             style={{
               background: s.isIced ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)',
@@ -624,24 +754,9 @@ export const BrewTab: React.FC = () => {
               <span className="text-base font-bold text-[#f5f5f3]">ICE</span>
             </div>
             <div className="text-xs text-[#9a9aa6] leading-relaxed">
-              {isDrip ? '급랭 분할 (뜨거운 물 60% + 얼음 40%)' : '아이스 아메리카노 · 리스트레토 성향 샷'}
+              {isDrip ? '급랭 분할 (뜨거운 물 60% + 얼음 40%)' : '아이스 아메리카노 · 리스트레토 샷'}
             </div>
           </button>
-        </div>
-      </div>
-
-      {/* Live Preview Summary of Step 1 + 2 */}
-      <div className="bn-subcard p-3.5 space-y-1.5 text-xs">
-        <div className="font-bold text-[#f5f5f3]">현재 선택 요약</div>
-        <div className="text-[#b4b4be] leading-relaxed">
-          {activeBean?.name || '원두 미선택'} ({activeBean?.roastLevel || '-'} · {activeBean?.process || '-'}) ·{' '}
-          <strong className="text-[#f5f5f3]">{s.doseG}g</strong> ·{' '}
-          <strong style={{ color: 'var(--bn-accent)' }}>
-            {isDrip ? '브루잉' : '에스프레소'} ({s.isIced ? 'ICE' : 'HOT'})
-          </strong>
-        </div>
-        <div className="text-[#8e8e98]">
-          원두 특성 기반 자동 권장 수온: <strong className="text-[#f5f5f3]">{tempRec.tempC}°C</strong> ({tempRec.reason})
         </div>
       </div>
     </section>
@@ -708,7 +823,7 @@ export const BrewTab: React.FC = () => {
                   <button
                     key={d.id}
                     type="button"
-                    onClick={() => selectDripper(d.id)}
+                    onClick={() => handleSelectDripperGuided(d.id)}
                     className={`bn-pill px-3.5 py-2 text-sm ${s.dripperId === d.id ? 'active' : ''}`}
                   >
                     {d.name}
@@ -719,7 +834,7 @@ export const BrewTab: React.FC = () => {
             <div className="text-xs text-[#8e8e98]">{activeDripper.desc}</div>
           </div>
 
-          <div className="space-y-2">
+          <div ref={pourMethodSectionRef} className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-[#9a9aa6] font-semibold">푸어 방식 (주수 도구)</span>
               {s.pourMethod === 'simpledrip' && (
@@ -738,7 +853,7 @@ export const BrewTab: React.FC = () => {
                     <button
                       key={pm.id}
                       type="button"
-                      onClick={() => selectPourMethod(pm.id)}
+                      onClick={() => handleSelectPourMethodGuided(pm.id)}
                       className={`bn-pill !justify-start px-3.5 py-2.5 text-left ${active ? 'active' : ''}`}
                     >
                       <div className="w-full">
@@ -783,7 +898,7 @@ export const BrewTab: React.FC = () => {
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => selectMachine(m.id)}
+                    onClick={() => handleSelectMachineGuided(m.id)}
                     className="text-left p-3.5 rounded transition cursor-pointer"
                     style={{
                       background: active ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)',
@@ -827,17 +942,24 @@ export const BrewTab: React.FC = () => {
         </div>
       )}
 
-      {/* Grinder Selection (Dial calibration moves to Step 05 after choosing recipe) */}
-      <div className="pt-3.5 border-t space-y-3" style={{ borderColor: 'var(--bn-border)' }}>
-        <div className="flex items-center justify-between">
+      {/* Grinder Selection (Last option of Step 03 → auto-advance to Step 04) */}
+      <div
+        ref={grinderSectionRef}
+        className="pt-3.5 border-t space-y-3"
+        style={{ borderColor: 'var(--bn-border)' }}
+      >
+        <div className="flex items-center justify-between gap-2">
           <span className="text-xs text-[#9a9aa6] font-semibold">그라인더 선택</span>
-          <button
-            type="button"
-            onClick={() => setModal({ type: 'addGrinder' })}
-            className="text-xs text-[#9a9aa6] hover:text-[#f5f5f3] cursor-pointer"
-          >
-            + 그라인더 추가
-          </button>
+          <div className="flex items-center gap-2.5">
+            <span className="text-xs text-[#8e8e98]">선택 시 레시피 단계로 이동</span>
+            <button
+              type="button"
+              onClick={() => setModal({ type: 'addGrinder' })}
+              className="text-xs text-[#9a9aa6] hover:text-[#f5f5f3] cursor-pointer"
+            >
+              + 추가
+            </button>
+          </div>
         </div>
 
         {activeGrinders.length === 0 ? (
@@ -857,7 +979,7 @@ export const BrewTab: React.FC = () => {
               <button
                 key={g.id}
                 type="button"
-                onClick={() => selectGrinder(g.id)}
+                onClick={() => handleSelectGrinderGuided(g.id)}
                 className={`bn-pill px-3 py-2 text-sm ${activeGrinder.id === g.id ? 'active' : ''}`}
               >
                 {g.type === 'manual' ? <IconHand size={13} /> : <IconZap size={13} />}
@@ -873,16 +995,19 @@ export const BrewTab: React.FC = () => {
             <span className="text-[#9a9aa6]">{activeGrinder.burr}</span>
           </div>
           <div className="text-[#8e8e98]">
-            {activeGrinder.note || '선택한 레시피(04단계)에 맞춰 05단계에서 정밀 그라인딩 눈금이 자동 산출됩니다.'}
+            {activeGrinder.note || '레시피 선택 후 05 추출세팅 단계에서 정밀 그라인딩 눈금이 자동 산출됩니다.'}
           </div>
         </div>
       </div>
     </section>
   );
 
-  // --- STEP 04: RECIPE SELECTION (REALTIME AI + OFFICIAL / BEGINNER / CHAMPIONSHIP) ---
+  // --- STEP 04: RECIPE SELECTION (REALTIME AI + COMPACT PRESET LIST WITH TOGGLEABLE DESC) ---
   const step4Card = (
-    <section className="bn-card p-4 sm:p-5 space-y-4 min-w-0 max-w-full overflow-hidden">
+    <section
+      ref={step4CardRef}
+      className="bn-card p-4 sm:p-5 space-y-4 min-w-0 max-w-full overflow-hidden"
+    >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <StepNumBadge num="04" />
@@ -918,37 +1043,32 @@ export const BrewTab: React.FC = () => {
           borderColor: isAiActive ? 'var(--bn-accent)' : 'var(--bn-border-strong)'
         }}
       >
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-xs font-bold inline-flex items-center gap-1" style={{ color: 'var(--bn-accent)' }}>
-                <IconSparkles size={13} />
-                <span>{isAiActive ? '실시간 AI 레시피 선택됨' : '실시간 AI 맞춤 레시피'}</span>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+            <span className="text-xs font-bold inline-flex items-center gap-1" style={{ color: 'var(--bn-accent)' }}>
+              <IconSparkles size={13} />
+              <span>{isAiActive ? '실시간 AI 레시피 선택됨' : '실시간 AI 맞춤 레시피'}</span>
+            </span>
+            {activeSkill.enabled && (
+              <span
+                className="text-[11px] font-semibold px-1.5 py-0.5 rounded-[2px] border text-[#d6d6de]"
+                style={{ borderColor: 'var(--bn-accent-border)', background: 'var(--bn-surface)' }}
+              >
+                스킬 · {activeSkill.name}
               </span>
-              {activeSkill.enabled && (
-                <span
-                  className="text-[11px] font-semibold px-1.5 py-0.5 rounded-[2px] border text-[#d6d6de]"
-                  style={{ borderColor: 'var(--bn-accent-border)', background: 'var(--bn-surface)' }}
-                >
-                  스킬 · {activeSkill.name}
-                </span>
-              )}
-              {isAiStale && (
-                <span
-                  className="text-[11px] font-semibold px-1.5 py-0.5 rounded-[2px] border"
-                  style={{
-                    borderColor: 'rgba(217, 131, 78, 0.45)',
-                    background: 'var(--bn-warn-soft)',
-                    color: 'var(--bn-warn)'
-                  }}
-                >
-                  설정 변경됨 · 재생성 권장
-                </span>
-              )}
-            </div>
-            <div className="text-xs text-[#d6d6de] font-medium break-words">
-              {liveAdapt.headline} · {s.isIced ? 'ICE' : 'HOT'} · {activeGrinder.name}
-            </div>
+            )}
+            {isAiStale && (
+              <span
+                className="text-[11px] font-semibold px-1.5 py-0.5 rounded-[2px] border"
+                style={{
+                  borderColor: 'rgba(217, 131, 78, 0.45)',
+                  background: 'var(--bn-warn-soft)',
+                  color: 'var(--bn-warn)'
+                }}
+              >
+                재생성 권장
+              </span>
+            )}
           </div>
           <button
             type="button"
@@ -1031,7 +1151,7 @@ export const BrewTab: React.FC = () => {
             )}
           </div>
         ) : (
-          <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-xs text-[#9a9aa6]">
               설정에서 무료 Gemini API 키를 등록하면 <strong>{activeSkill.name}</strong> 스킬로 실시간 레시피를 생성할 수 있습니다.
             </span>
@@ -1056,10 +1176,13 @@ export const BrewTab: React.FC = () => {
         )}
       </div>
 
-      {/* 2. Preset Recipes List (Official / Beginner / Championship or Espresso Tiers) */}
+      {/* 2. Compact Preset Recipes List (Descriptions Collapsed by Default, Toggleable) */}
       <div className="space-y-2.5">
-        <div className="text-xs text-[#9a9aa6] font-semibold">
-          {isDrip ? '공식 · 초보자 · 챔피언십 레시피 목록' : '에스프레소 레시피 목록'}
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-[#9a9aa6] font-semibold">
+            {isDrip ? '공식 · 초보자 · 챔피언십 레시피' : '에스프레소 레시피'}
+          </span>
+          <span className="text-xs text-[#8e8e98]">선택 시 추출세팅으로 이동</span>
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
@@ -1103,6 +1226,7 @@ export const BrewTab: React.FC = () => {
           <div className="grid grid-cols-1 gap-2">
             {filteredSessionRecipes.map((rec) => {
               const active = !isAiActive && activeRecipe.id === rec.id;
+              const isExpanded = Boolean(expandedRecipeIds[rec.id]);
               const badgeText = isDrip
                 ? DRIP_TIER_LABELS[rec.dripTier || 'official'] || '레시피'
                 : ESP_TIER_LABELS[rec.espTier || 'classic'] || '샷';
@@ -1111,19 +1235,26 @@ export const BrewTab: React.FC = () => {
                 ? fmtTime(computeDripSchedule(rec, Math.round(s.doseG * rec.ratio), s.isIced, activeBean, s.doseG).totalSec)
                 : `${rec.targetMinSec || 25}~${rec.targetMaxSec || 32}s`;
               return (
-                <button
+                <div
                   key={rec.id}
-                  type="button"
-                  onClick={() => selectRecipe(rec.id)}
-                  className="text-left p-3.5 rounded transition cursor-pointer"
+                  onClick={() => handleSelectRecipeGuided(rec.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleSelectRecipeGuided(rec.id);
+                    }
+                  }}
+                  className="text-left px-3.5 py-3 rounded transition cursor-pointer space-y-1.5"
                   style={{
                     background: active ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)',
                     border: active ? '1px solid var(--bn-accent)' : '1px solid var(--bn-border)'
                   }}
                 >
-                  <div className="flex items-center justify-between gap-2 mb-1">
+                  <div className="flex items-center justify-between gap-2">
                     <span
-                      className="text-xs font-semibold px-2 py-0.5 rounded-[2px] border"
+                      className="text-[11px] font-semibold px-2 py-0.5 rounded-[2px] border shrink-0"
                       style={{
                         borderColor: active ? 'var(--bn-accent-border)' : 'var(--bn-border)',
                         color: active ? 'var(--bn-accent)' : 'var(--bn-muted)'
@@ -1131,13 +1262,38 @@ export const BrewTab: React.FC = () => {
                     >
                       {badgeText}
                     </span>
-                    <span className="text-xs text-[#9a9aa6] tabular">
+                    <span className="text-xs text-[#9a9aa6] tabular truncate">
                       1:{rec.ratio} · {recTemp}°C · {recTime}
                     </span>
                   </div>
-                  <div className="text-base font-bold text-[#f5f5f3]">{rec.title}</div>
-                  <div className="text-xs text-[#9a9aa6] line-clamp-1 mt-0.5">{rec.desc}</div>
-                </button>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-sm sm:text-base font-bold text-[#f5f5f3] truncate">{rec.title}</div>
+                    {rec.desc && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleRecipeDesc(rec.id);
+                        }}
+                        className="bn-btn-ghost px-2 py-0.5 text-[11px] shrink-0"
+                        aria-expanded={isExpanded}
+                      >
+                        {isExpanded ? '접기 ▲' : '설명 ▼'}
+                      </button>
+                    )}
+                  </div>
+
+                  {isExpanded && rec.desc && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="text-xs text-[#b4b4be] leading-relaxed pt-1.5 border-t"
+                      style={{ borderColor: 'var(--bn-border)' }}
+                    >
+                      {rec.desc}
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -1199,7 +1355,7 @@ export const BrewTab: React.FC = () => {
         </div>
       </div>
 
-      {/* Selected Recipe Title & Adaptation Summary */}
+      {/* Selected Recipe Title & Adaptation Badges */}
       <div className="bn-subcard p-3.5 space-y-2">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-base font-bold text-[#f5f5f3]">{activeRecipe.title}</span>
@@ -1215,12 +1371,6 @@ export const BrewTab: React.FC = () => {
               AI 맞춤{activeRecipe.aiSkillName ? ` · ${activeRecipe.aiSkillName}` : ''}
             </span>
           )}
-          <span
-            className="text-[11px] font-semibold px-1.5 py-0.5 rounded-[2px] border text-[#c8c8d2]"
-            style={{ borderColor: 'var(--bn-border)' }}
-          >
-            {isDrip ? '브루잉' : '에스프레소'} · {s.isIced ? 'ICE' : 'HOT'}
-          </span>
         </div>
         <div className="text-xs text-[#9a9aa6] leading-relaxed">{activeRecipe.desc}</div>
         {liveAdapt.bullets.length > 0 && (
@@ -1640,24 +1790,13 @@ export const BrewTab: React.FC = () => {
   // --- STEP 06: TIMER & TASTING LOG ---
   const step6Card = <TimerPanel />;
 
-  const summaryPill = [
-    activeBean?.name || '원두',
-    `${s.doseG}g`,
-    `${isDrip ? '브루잉' : '에스프레소'}(${s.isIced ? 'ICE' : 'HOT'})`,
-    isDrip
-      ? `${activeDripper.name}${s.pourMethod === 'simpledrip' ? '+SimpleDrip' : ''}`
-      : activeMachine.name,
-    `${activeGrinder.name} ${formatGrinderVal(activeGrinder, s.grinderValue)}`,
-    `${s.tempC}°C`
-  ].join(' · ');
-
   const spreadPrevLabel = spread === 2 ? '← 이전 (01 원두 · 02 모드)' : '← 이전 (03 장비 · 04 레시피)';
   const spreadNextLabel = spread === 1 ? '다음: 03 장비 · 04 레시피 →' : '다음: 05 추출세팅 · 06 추출 →';
 
   return (
     <div className="space-y-4">
-      {/* Top 6-Step Progress Bar (3x2 on folded mobile, 6-col on unfolded/wide) */}
-      <div className="bn-card p-3 space-y-2">
+      {/* Top 6-Step Progress Bar with Live Compact Selected Values per Step */}
+      <div className="bn-card p-2.5 sm:p-3">
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
           {STEP_META.map((item) => {
             const isActive = isUnfolded
@@ -1675,31 +1814,30 @@ export const BrewTab: React.FC = () => {
                 key={item.id}
                 type="button"
                 onClick={() => goStep(item.id)}
-                className="px-1.5 py-2 rounded text-center transition cursor-pointer border min-w-0"
+                className="px-2 py-2 rounded text-left transition cursor-pointer border min-w-0 space-y-0.5"
                 style={{
                   borderColor: isActive ? 'var(--bn-accent)' : 'var(--bn-border)',
-                  background: isActive ? 'var(--bn-accent-soft)' : 'transparent',
-                  color: isActive ? 'var(--bn-accent)' : isPast ? 'var(--bn-ink)' : 'var(--bn-muted)'
+                  background: isActive ? 'var(--bn-accent-soft)' : 'transparent'
                 }}
               >
-                <div className="text-[11px] font-bold tabular leading-none">{item.num}</div>
-                <div className="text-xs font-semibold mt-1 truncate leading-tight">{item.short}</div>
+                <div
+                  className="flex items-center gap-1 text-[10px] font-bold leading-none"
+                  style={{ color: isActive ? 'var(--bn-accent)' : 'var(--bn-muted)' }}
+                >
+                  <span className="tabular">{item.num}</span>
+                  <span className="truncate">{item.short}</span>
+                </div>
+                <div
+                  className="text-xs font-semibold truncate leading-tight"
+                  style={{
+                    color: isActive || isPast ? 'var(--bn-ink)' : '#c2c2cc'
+                  }}
+                >
+                  {stepSelectedValues[item.id]}
+                </div>
               </button>
             );
           })}
-        </div>
-
-        <div className="flex items-center justify-between gap-2 text-xs text-[#9a9aa6] px-1">
-          <span className="truncate">{summaryPill}</span>
-          <span className="shrink-0 font-semibold" style={{ color: 'var(--bn-accent)' }}>
-            {isUnfolded
-              ? spread === 1
-                ? '펼침 · 1~2단계'
-                : spread === 2
-                  ? '펼침 · 3~4단계'
-                  : '펼침 · 5~6단계'
-              : `${step} / 6단계`}
-          </span>
         </div>
       </div>
 
