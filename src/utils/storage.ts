@@ -52,7 +52,7 @@ export function mergeAndMigrateState(parsed: Partial<AppState> | null | undefine
   if (!['normal', 'large', 'xlarge'].includes(merged.fontSize)) {
     merged.fontSize = 'normal';
   }
-  if (![1, 2, 3, 4].includes(merged.brewStep)) {
+  if (![1, 2, 3, 4, 5, 6].includes(merged.brewStep)) {
     merged.brewStep = 1;
   }
 

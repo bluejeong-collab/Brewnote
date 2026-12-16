@@ -68,7 +68,7 @@ export const TimerPanel: React.FC = () => {
                   color: 'var(--bn-accent)'
                 }}
               >
-                04
+                06
               </span>
               <h2 className="text-lg font-bold text-[#f5f5f3] truncate">{activeRecipe.title}</h2>
               {activeRecipe.isAiGenerated && (
@@ -85,7 +85,7 @@ export const TimerPanel: React.FC = () => {
               )}
             </div>
             <div className="text-xs text-[#9a9aa6] mt-1 leading-relaxed break-words">
-              {activeBean?.name || '원두 미선택'} · {s.doseG}g · {s.tempC}°C ·{' '}
+              {activeBean?.name || '원두 미선택'} · {s.doseG}g · {s.isIced ? 'ICE' : 'HOT'} · {s.tempC}°C ·{' '}
               {isDrip
                 ? `${activeDripper.name}${s.pourMethod === 'simpledrip' ? ' + SimpleDrip' : ''}`
                 : activeMachine.name}{' '}

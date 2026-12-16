@@ -907,7 +907,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const m = rec.category === 'espresso' ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0] : null;
         const spec = getRecipeGrindSpec(g, rec, m, bean, d.session.doseG);
         d.session.grinderValue = spec.start;
-        d.brewStep = 3;
+        d.brewStep = 5;
         d.tab = 'brew';
       });
       setMobileTimerOpen(false);

@@ -336,6 +336,9 @@ input[type="range"].bn-range::-webkit-slider-thumb {
 .bn-shell.sim-folded .md\:grid-cols-2 {
   grid-template-columns: minmax(0, 1fr) !important;
 }
+.bn-shell.sim-folded .sm\:grid-cols-6 {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
 .bn-shell.sim-folded main,
 .bn-shell.sim-folded section,
 .bn-shell.sim-folded .bn-step-spread > * {

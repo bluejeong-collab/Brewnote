@@ -18,6 +18,7 @@ import { getSavedGeminiApiKey } from '../utils/geminiVision';
 import type { BrewStep, SimMode } from '../types';
 import {
   IconArrowUpDown,
+  IconClipboard,
   IconCompass,
   IconExternalLink,
   IconFlame,
@@ -43,10 +44,12 @@ const ESP_TIER_LABELS: Record<string, string> = {
 };
 
 const STEP_META: Array<{ id: BrewStep; num: string; short: string; title: string }> = [
-  { id: 1, num: '01', short: '원두', title: '원두 선택' },
-  { id: 2, num: '02', short: '장비·도징·분쇄', title: '모드 · 장비 · 도징 · 분쇄도' },
-  { id: 3, num: '03', short: '레시피', title: '실시간 레시피 · 비율' },
-  { id: 4, num: '04', short: '추출·기록', title: '타이머 · 맛 피드백' }
+  { id: 1, num: '01', short: '원두·용량', title: '원두 및 원두 용량 선택' },
+  { id: 2, num: '02', short: '모드·온도', title: '모드 · HOT / ICE 선택' },
+  { id: 3, num: '03', short: '장비', title: '추출 장비 선택' },
+  { id: 4, num: '04', short: '레시피', title: '레시피 선택' },
+  { id: 5, num: '05', short: '추출세팅', title: '추출 레시피 · 세팅 공유' },
+  { id: 6, num: '06', short: '추출·기록', title: '추출 및 기록' }
 ];
 
 function useIsUnfolded(simMode: SimMode): boolean {
@@ -132,7 +135,7 @@ export const BrewTab: React.FC = () => {
 
   const isUnfolded = useIsUnfolded(state.simMode);
   const step: BrewStep = state.brewStep || 1;
-  const spread: 1 | 2 = step <= 2 ? 1 : 2;
+  const spread: 1 | 2 | 3 = step <= 2 ? 1 : step <= 4 ? 2 : 3;
 
   const goStep = (next: BrewStep) => {
     setBrewStep(next);
@@ -142,6 +145,7 @@ export const BrewTab: React.FC = () => {
   const handlePrev = () => {
     if (isUnfolded) {
       if (spread === 2) goStep(1);
+      else if (spread === 3) goStep(3);
     } else if (step > 1) {
       goStep((step - 1) as BrewStep);
     }
@@ -150,7 +154,8 @@ export const BrewTab: React.FC = () => {
   const handleNext = () => {
     if (isUnfolded) {
       if (spread === 1) goStep(3);
-    } else if (step < 4) {
+      else if (spread === 2) goStep(5);
+    } else if (step < 6) {
       goStep((step + 1) as BrewStep);
     }
   };
@@ -260,20 +265,54 @@ export const BrewTab: React.FC = () => {
       : null;
 
   const bypassMl = !isDrip ? activeRecipe.bypassWaterMl || 0 : 0;
+  const espPhases = !isDrip ? activeRecipe.phases || [] : [];
 
-  // --- STEP 01: BEAN SELECTION ---
+  const handleCopyRecipeSummary = async () => {
+    const equipText = isDrip
+      ? `${activeDripper.name}${s.pourMethod === 'simpledrip' ? ' + SimpleDrip' : ''}`
+      : activeMachine.name;
+    const lines = [
+      `[BREWNOTE 추출 레시피] ${activeRecipe.title}`,
+      `- 원두: ${activeBean?.name || '미지정'} (${activeBean?.roastLevel || ''} · ${activeBean?.process || ''})`,
+      `- 모드/온도: ${isDrip ? '브루잉(핸드드립)' : '에스프레소'} · ${s.isIced ? 'ICE' : 'HOT'}`,
+      `- 장비: ${equipText} + ${activeGrinder.name}`,
+      `- 그라인딩 눈금: ${formatGrinderVal(activeGrinder, s.grinderValue)} (권장 ${formatGrinderVal(activeGrinder, grindSpec.min)}~${formatGrinderVal(activeGrinder, grindSpec.max)})`,
+      `- 원두량 / 비율 / 물온도: ${s.doseG}g / 1:${fmtNum(s.ratio, 1)} / ${s.tempC}°C`
+    ];
+    if (isDrip && dripSched) {
+      lines.push(
+        s.isIced
+          ? `- 목표 물량: 총 ${totalWaterMl}ml (뜨거운 물 ${dripSched.hotWater}ml + 얼음 ${dripSched.iceGrams}g)`
+          : `- 목표 물량: ${totalWaterMl}ml (예상 ${fmtTime(dripSched.totalSec)})`
+      );
+      dripSched.steps.forEach((st) => {
+        lines.push(`  ${st.idx + 1}. ${fmtTime(st.startSec)}~${fmtTime(st.endSec)} ${st.label}: +${st.pourG}g (누적 ${st.cumWater}g) - ${st.tip}`);
+      });
+    } else {
+      lines.push(`- 목표 샷: ${fmtNum(targetYieldG, 1)}g (${activeRecipe.targetMinSec || 25}~${activeRecipe.targetMaxSec || 32}초)${bypassMl > 0 ? ` · 가수 ${bypassMl}ml` : ''}`);
+    }
+    const text = lines.join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('추출 레시피가 클립보드에 복사되었습니다');
+    } catch {
+      showToast('클립보드 복사를 지원하지 않는 브라우저입니다');
+    }
+  };
+
+  // --- STEP 01: BEAN & DOSE SELECTION ---
   const step1Card = (
-    <section className="bn-card p-4 sm:p-5 space-y-4">
+    <section className="bn-card p-4 sm:p-5 space-y-4 min-w-0 max-w-full overflow-hidden">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
           <StepNumBadge num="01" />
-          <h2 className="text-lg font-bold text-[#f5f5f3]">원두 선택</h2>
-          <span className="text-xs text-[#8e8e98] tabular">{state.beans.length}종</span>
+          <h2 className="text-lg font-bold text-[#f5f5f3] truncate">원두 · 원두 용량</h2>
+          <span className="text-xs text-[#8e8e98] tabular shrink-0">{state.beans.length}종</span>
         </div>
         <button
           type="button"
           onClick={() => setModal({ type: 'addBean' })}
-          className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold whitespace-nowrap"
+          className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0"
         >
           + 원두 추가
         </button>
@@ -409,7 +448,6 @@ export const BrewTab: React.FC = () => {
             </div>
           )}
 
-          {/* Saved dial-in available */}
           {activeBean &&
             activeBean.nextDialIn &&
             (!s.appliedDialIn || s.appliedDialIn.beanId !== activeBean.id) && (
@@ -428,22 +466,200 @@ export const BrewTab: React.FC = () => {
             )}
         </>
       )}
+
+      {/* Bean Dose Control right inside Step 01 */}
+      <div className="pt-3.5 border-t space-y-2.5" style={{ borderColor: 'var(--bn-border)' }}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-[#9a9aa6] font-semibold">
+            원두 용량 (도징){hasSavedDose ? ' · 기본값 저장됨' : ''}
+          </span>
+          <span className="text-xs text-[#9a9aa6] tabular">
+            {isDrip ? `예상 물량 ${totalWaterMl}ml` : `예상 샷 ${fmtNum(targetYieldG, 1)}g`}
+          </span>
+        </div>
+
+        <div className="bn-subcard p-3.5 flex items-center justify-between gap-3 flex-wrap">
+          <div className="min-w-0 space-y-2">
+            <div className="text-xs text-[#9a9aa6]">
+              설정한 원두량에 맞춰 레시피 물량과 그라인딩 눈금이 자동 보정됩니다
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {(isDrip ? [15, 18, 20, 24] : [14, 15, 18, 20]).map((presetG) => {
+                const active = Math.abs(s.doseG - presetG) < 0.05;
+                const stepUnit = isDrip ? 1 : 0.5;
+                return (
+                  <button
+                    key={presetG}
+                    type="button"
+                    onClick={() => {
+                      const diffSteps = Math.round((presetG - s.doseG) / stepUnit);
+                      if (diffSteps !== 0) adjustDose(diffSteps);
+                    }}
+                    className={`bn-pill px-2.5 py-1 text-xs tabular ${active ? 'active' : ''}`}
+                  >
+                    {presetG}g
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => adjustDose(-1)}
+              className="bn-btn-ghost w-10 h-10 text-base font-bold"
+              title="원두량 줄이기"
+            >
+              -
+            </button>
+            <div className="min-w-[68px] text-center font-bold text-xl tabular text-[#f5f5f3]">{s.doseG}g</div>
+            <button
+              type="button"
+              onClick={() => adjustDose(1)}
+              className="bn-btn-ghost w-10 h-10 text-base font-bold"
+              title="원두량 늘리기"
+            >
+              +
+            </button>
+          </div>
+        </div>
+      </div>
     </section>
   );
 
-  // --- STEP 02: MODE, EQUIPMENT & GRINDER ---
+  // --- STEP 02: MODE (BREWING / ESPRESSO) & HOT / ICE ---
   const step2Card = (
-    <section className="bn-card p-4 sm:p-5 space-y-4">
+    <section className="bn-card p-4 sm:p-5 space-y-5 min-w-0 max-w-full overflow-hidden">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
           <StepNumBadge num="02" />
-          <h2 className="text-lg font-bold text-[#f5f5f3]">모드 · 장비 · 도징 · 분쇄</h2>
+          <h2 className="text-lg font-bold text-[#f5f5f3] truncate">모드 · HOT / ICE</h2>
+        </div>
+      </div>
+
+      {/* Mode Selection */}
+      <div className="space-y-2.5">
+        <div className="text-xs text-[#9a9aa6] font-semibold">추출 모드 선택</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => selectMode('drip')}
+            className="text-left p-4 rounded transition cursor-pointer space-y-1.5"
+            style={{
+              background: isDrip ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)',
+              border: isDrip ? '1px solid var(--bn-accent)' : '1px solid var(--bn-border)'
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-base font-bold text-[#f5f5f3]">브루잉 (핸드드립)</span>
+              {isDrip && (
+                <span className="text-xs font-bold" style={{ color: 'var(--bn-accent)' }}>
+                  선택됨
+                </span>
+              )}
+            </div>
+            <div className="text-xs text-[#9a9aa6] leading-relaxed">
+              V60 · 블루보틀 · 칼리타 웨이브 · SimpleDrip 등 필터 브루잉 추출
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectMode('espresso')}
+            className="text-left p-4 rounded transition cursor-pointer space-y-1.5"
+            style={{
+              background: !isDrip ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)',
+              border: !isDrip ? '1px solid var(--bn-accent)' : '1px solid var(--bn-border)'
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-base font-bold text-[#f5f5f3]">에스프레소</span>
+              {!isDrip && (
+                <span className="text-xs font-bold" style={{ color: 'var(--bn-accent)' }}>
+                  선택됨
+                </span>
+              )}
+            </div>
+            <div className="text-xs text-[#9a9aa6] leading-relaxed">
+              브레빌 920 · 팝앤프레스 Ver.2 고압 샷 · 아메리카노 · 롱블랙 · 라떼
+            </div>
+          </button>
+        </div>
+      </div>
+
+      {/* HOT / ICE Selection */}
+      <div className="pt-4 border-t space-y-2.5" style={{ borderColor: 'var(--bn-border)' }}>
+        <div className="text-xs text-[#9a9aa6] font-semibold">음용 스타일 (HOT / ICE)</div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => toggleIced(false)}
+            className="text-left p-4 rounded transition cursor-pointer space-y-1.5"
+            style={{
+              background: !s.isIced ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)',
+              border: !s.isIced ? '1px solid var(--bn-accent)' : '1px solid var(--bn-border)'
+            }}
+          >
+            <div className="flex items-center gap-2">
+              <IconFlame size={16} />
+              <span className="text-base font-bold text-[#f5f5f3]">HOT</span>
+            </div>
+            <div className="text-xs text-[#9a9aa6] leading-relaxed">
+              {isDrip ? '표준 비율 온수 추출 · 향미·바디 밸런스' : '따뜻한 샷 · 핫 롱블랙 · 아메리카노'}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => toggleIced(true)}
+            className="text-left p-4 rounded transition cursor-pointer space-y-1.5"
+            style={{
+              background: s.isIced ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)',
+              border: s.isIced ? '1px solid var(--bn-accent)' : '1px solid var(--bn-border)'
+            }}
+          >
+            <div className="flex items-center gap-2">
+              <IconSnowflake size={16} />
+              <span className="text-base font-bold text-[#f5f5f3]">ICE</span>
+            </div>
+            <div className="text-xs text-[#9a9aa6] leading-relaxed">
+              {isDrip ? '급랭 분할 (뜨거운 물 60% + 얼음 40%)' : '아이스 아메리카노 · 리스트레토 성향 샷'}
+            </div>
+          </button>
+        </div>
+      </div>
+
+      {/* Live Preview Summary of Step 1 + 2 */}
+      <div className="bn-subcard p-3.5 space-y-1.5 text-xs">
+        <div className="font-bold text-[#f5f5f3]">현재 선택 요약</div>
+        <div className="text-[#b4b4be] leading-relaxed">
+          {activeBean?.name || '원두 미선택'} ({activeBean?.roastLevel || '-'} · {activeBean?.process || '-'}) ·{' '}
+          <strong className="text-[#f5f5f3]">{s.doseG}g</strong> ·{' '}
+          <strong style={{ color: 'var(--bn-accent)' }}>
+            {isDrip ? '브루잉' : '에스프레소'} ({s.isIced ? 'ICE' : 'HOT'})
+          </strong>
+        </div>
+        <div className="text-[#8e8e98]">
+          원두 특성 기반 자동 권장 수온: <strong className="text-[#f5f5f3]">{tempRec.tempC}°C</strong> ({tempRec.reason})
+        </div>
+      </div>
+    </section>
+  );
+
+  // --- STEP 03: EQUIPMENT SELECTION (BREWER/MACHINE + GRINDER) ---
+  const step3Card = (
+    <section className="bn-card p-4 sm:p-5 space-y-4 min-w-0 max-w-full overflow-hidden">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <StepNumBadge num="03" />
+          <h2 className="text-lg font-bold text-[#f5f5f3] truncate">장비 선택</h2>
         </div>
         {state.campingMode && (
           <button
             type="button"
             onClick={() => setModal({ type: 'campingGear' })}
-            className="bn-btn-ghost px-2.5 py-1 text-xs font-semibold"
+            className="bn-btn-ghost px-2.5 py-1 text-xs font-semibold shrink-0"
           >
             <IconTent size={13} />
             <span>장비 편집</span>
@@ -458,7 +674,7 @@ export const BrewTab: React.FC = () => {
         >
           <span className="flex items-center gap-2 font-medium" style={{ color: 'var(--bn-accent)' }}>
             <IconTent size={14} />
-            <span>캠핑 모드 ON · 자연 녹색 테마 &amp; 캠핑 장비만 표시 중</span>
+            <span>캠핑 모드 ON · 캠핑 장비만 표시 중</span>
           </span>
           <button
             type="button"
@@ -470,36 +686,18 @@ export const BrewTab: React.FC = () => {
         </div>
       )}
 
-      {/* Mode Switch */}
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          onClick={() => selectMode('drip')}
-          className={`py-3 text-sm font-bold ${isDrip ? 'bn-btn-accent' : 'bn-pill'}`}
-        >
-          핸드드립
-        </button>
-        <button
-          type="button"
-          onClick={() => selectMode('espresso')}
-          className={`py-3 text-sm font-bold ${!isDrip ? 'bn-btn-accent' : 'bn-pill'}`}
-        >
-          에스프레소
-        </button>
-      </div>
-
       {/* Dripper + Pour Method OR Espresso Machine */}
       {isDrip ? (
-        <div className="space-y-3.5">
+        <div className="space-y-4">
           <div className="space-y-2">
-            <div className="text-xs text-[#9a9aa6] font-semibold">드리퍼</div>
+            <div className="text-xs text-[#9a9aa6] font-semibold">드리퍼 선택</div>
             {activeDrippers.length === 0 ? (
-              <div className="bn-subcard p-3.5 text-sm text-[#9a9aa6] flex items-center justify-between">
+              <div className="bn-subcard p-3.5 text-sm text-[#9a9aa6] flex items-center justify-between gap-2">
                 <span>선택된 캠핑 드리퍼가 없습니다.</span>
                 <button
                   type="button"
                   onClick={() => setModal({ type: 'campingGear' })}
-                  className="bn-btn-accent px-3 py-1.5 text-xs"
+                  className="bn-btn-accent px-3 py-1.5 text-xs shrink-0"
                 >
                   장비 설정
                 </button>
@@ -518,6 +716,7 @@ export const BrewTab: React.FC = () => {
                 ))}
               </div>
             )}
+            <div className="text-xs text-[#8e8e98]">{activeDripper.desc}</div>
           </div>
 
           <div className="space-y-2">
@@ -556,7 +755,7 @@ export const BrewTab: React.FC = () => {
       ) : (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-[#9a9aa6] font-semibold">에스프레소 머신</span>
+            <span className="text-xs text-[#9a9aa6] font-semibold">에스프레소 머신 선택</span>
             <button
               type="button"
               onClick={() => setModal({ type: 'addMachine' })}
@@ -566,12 +765,12 @@ export const BrewTab: React.FC = () => {
             </button>
           </div>
           {activeMachines.length === 0 ? (
-            <div className="bn-subcard p-3.5 text-sm text-[#9a9aa6] flex items-center justify-between">
+            <div className="bn-subcard p-3.5 text-sm text-[#9a9aa6] flex items-center justify-between gap-2">
               <span>선택된 캠핑 머신이 없습니다.</span>
               <button
                 type="button"
                 onClick={() => setModal({ type: 'campingGear' })}
-                className="bn-btn-accent px-3 py-1.5 text-xs"
+                className="bn-btn-accent px-3 py-1.5 text-xs shrink-0"
               >
                 장비 설정
               </button>
@@ -628,69 +827,10 @@ export const BrewTab: React.FC = () => {
         </div>
       )}
 
-      {/* Dose (Bean Weight) Control — Right Above Grinder for Instant Calibration */}
-      <div className="pt-3.5 border-t space-y-2.5" style={{ borderColor: 'var(--bn-border)' }}>
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs text-[#9a9aa6] font-semibold">
-            원두량 (도징){hasSavedDose ? ' · 기본값 저장됨' : ''}
-          </span>
-          <span className="text-xs text-[#9a9aa6] tabular">
-            {isDrip ? `목표 물량 ${totalWaterMl}ml` : `목표 샷 ${fmtNum(targetYieldG, 1)}g`}
-          </span>
-        </div>
-
-        <div className="bn-subcard p-3 flex items-center justify-between gap-3 flex-wrap">
-          <div className="min-w-0">
-            <div className="text-xs text-[#9a9aa6]">
-              원두량을 바꾸면 아래 그라인더 눈금이 자동 보정됩니다
-            </div>
-            <div className="flex items-center gap-1.5 mt-2 flex-wrap">
-              {(isDrip ? [15, 18, 20, 24] : [15, 18, 20]).map((presetG) => {
-                const active = Math.abs(s.doseG - presetG) < 0.05;
-                const stepUnit = isDrip ? 1 : 0.5;
-                return (
-                  <button
-                    key={presetG}
-                    type="button"
-                    onClick={() => {
-                      const diffSteps = Math.round((presetG - s.doseG) / stepUnit);
-                      if (diffSteps !== 0) adjustDose(diffSteps);
-                    }}
-                    className={`bn-pill px-2.5 py-1 text-xs tabular ${active ? 'active' : ''}`}
-                  >
-                    {presetG}g
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => adjustDose(-1)}
-              className="bn-btn-ghost w-10 h-10 text-base font-bold"
-              title="원두량 줄이기"
-            >
-              -
-            </button>
-            <div className="min-w-[68px] text-center font-bold text-lg tabular text-[#f5f5f3]">{s.doseG}g</div>
-            <button
-              type="button"
-              onClick={() => adjustDose(1)}
-              className="bn-btn-ghost w-10 h-10 text-base font-bold"
-              title="원두량 늘리기"
-            >
-              +
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Grinder + Proposal B Precision Ruler Gauge */}
+      {/* Grinder Selection (Dial calibration moves to Step 05 after choosing recipe) */}
       <div className="pt-3.5 border-t space-y-3" style={{ borderColor: 'var(--bn-border)' }}>
         <div className="flex items-center justify-between">
-          <span className="text-xs text-[#9a9aa6] font-semibold">그라인더 &amp; 정밀 분쇄도</span>
+          <span className="text-xs text-[#9a9aa6] font-semibold">그라인더 선택</span>
           <button
             type="button"
             onClick={() => setModal({ type: 'addGrinder' })}
@@ -701,12 +841,12 @@ export const BrewTab: React.FC = () => {
         </div>
 
         {activeGrinders.length === 0 ? (
-          <div className="bn-subcard p-3.5 text-sm text-[#9a9aa6] flex items-center justify-between">
+          <div className="bn-subcard p-3.5 text-sm text-[#9a9aa6] flex items-center justify-between gap-2">
             <span>선택된 캠핑 그라인더가 없습니다.</span>
             <button
               type="button"
               onClick={() => setModal({ type: 'campingGear' })}
-              className="bn-btn-accent px-3 py-1.5 text-xs"
+              className="bn-btn-accent px-3 py-1.5 text-xs shrink-0"
             >
               장비 설정
             </button>
@@ -727,155 +867,26 @@ export const BrewTab: React.FC = () => {
           </div>
         )}
 
-        {/* Precision Ruler Scale */}
-        <div className="bn-subcard p-3.5 space-y-3">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-sm font-bold text-[#f5f5f3]">{grindSpec.label}</span>
-                <span
-                  className="text-xs px-2 py-0.5 rounded-[2px] border tabular text-[#b4b4be]"
-                  style={{ borderColor: 'var(--bn-border)' }}
-                >
-                  {grindSpec.micron}
-                </span>
-              </div>
-              <div className="text-xs text-[#9a9aa6] mt-1 tabular">
-                권장 {formatGrinderVal(activeGrinder, grindSpec.min)} ~ {formatGrinderVal(activeGrinder, grindSpec.max)}{' '}
-                · 시작{' '}
-                <strong className="text-[#f5f5f3]">{formatGrinderVal(activeGrinder, grindSpec.start)}</strong>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={applyRecommendedGrind}
-              className="bn-btn-ghost px-2.5 py-1.5 text-xs font-semibold shrink-0"
-            >
-              시작값 맞추기
-            </button>
+        <div className="bn-subcard p-3 space-y-1 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-[#f5f5f3]">{activeGrinder.name}</span>
+            <span className="text-[#9a9aa6]">{activeGrinder.burr}</span>
           </div>
-
-          {grindSpec.adjustments.length > 0 && (
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {grindSpec.adjustments.map((adj, idx) => (
-                <span
-                  key={idx}
-                  className="text-[11px] font-semibold px-2 py-0.5 rounded-[2px] border"
-                  style={{
-                    borderColor: 'var(--bn-accent-border)',
-                    background: 'var(--bn-accent-soft)',
-                    color: 'var(--bn-accent)'
-                  }}
-                >
-                  {adj}
-                </span>
-              ))}
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <div
-              className="relative h-7 rounded-[2px] overflow-hidden bn-scale-ticks border"
-              style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
-            >
-              <div
-                className="absolute top-0 bottom-0"
-                style={{
-                  left: `${zoneLeftPct}%`,
-                  width: `${zoneWidthPct}%`,
-                  background: 'var(--bn-accent-soft)',
-                  borderLeft: '1px solid var(--bn-accent-border)',
-                  borderRight: '1px solid var(--bn-accent-border)'
-                }}
-              />
-              <div
-                className="absolute top-0 bottom-0 w-[2px] bg-white/50"
-                style={{ left: `${startPct}%` }}
-                title={`권장 시작값 ${formatGrinderVal(activeGrinder, grindSpec.start)}`}
-              />
-              <div
-                className="absolute top-0 bottom-0 w-[3px] -translate-x-1/2 transition-all"
-                style={{
-                  left: `${curPct}%`,
-                  background: inZone ? 'var(--bn-accent)' : 'var(--bn-warn)'
-                }}
-              />
-            </div>
-            <div className="flex items-center justify-between text-xs text-[#8e8e98] tabular">
-              <span>곱게 ({formatGrinderVal(activeGrinder, scaleMin)})</span>
-              <span className="font-semibold" style={{ color: inZone ? 'var(--bn-sage)' : 'var(--bn-warn)' }}>
-                {inZone ? '● 권장 구간 내' : '▲ 권장 구간 이탈'}
-              </span>
-              <span>굵게 ({formatGrinderVal(activeGrinder, scaleMax)})</span>
-            </div>
+          <div className="text-[#8e8e98]">
+            {activeGrinder.note || '선택한 레시피(04단계)에 맞춰 05단계에서 정밀 그라인딩 눈금이 자동 산출됩니다.'}
           </div>
-
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <div className="text-xs text-[#9a9aa6] truncate">{activeGrinder.burr}</div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => adjustGrinderVal(-1)}
-                className="bn-btn-ghost w-10 h-10 text-base font-bold"
-                title="곱게"
-              >
-                -
-              </button>
-              <div className="min-w-[96px] text-center font-bold text-lg tabular text-[#f5f5f3]">
-                {formatGrinderVal(activeGrinder, s.grinderValue)}
-              </div>
-              <button
-                type="button"
-                onClick={() => adjustGrinderVal(1)}
-                className="bn-btn-ghost w-10 h-10 text-base font-bold"
-                title="굵게"
-              >
-                +
-              </button>
-            </div>
-          </div>
-
-          {activeGrinder.rpm != null && (
-            <div
-              className="flex items-center justify-between gap-2 pt-2.5 border-t"
-              style={{ borderColor: 'var(--bn-border)' }}
-            >
-              <span className="text-xs text-[#9a9aa6] font-medium">가변 RPM</span>
-              <div className="flex items-center gap-1.5">
-                {[800, 900, 1100, 1400].map((rpm) => (
-                  <button
-                    key={rpm}
-                    type="button"
-                    onClick={() => setGrinderRpm(rpm)}
-                    className={`bn-pill px-2.5 py-1 text-xs tabular ${s.grinderRpm === rpm ? 'active' : ''}`}
-                  >
-                    {rpm}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {grindSpec.basketTip && (
-            <div
-              className="text-xs px-3 py-2 rounded border"
-              style={{ color: 'var(--bn-warn)', borderColor: 'rgba(217, 131, 78, 0.35)', background: 'var(--bn-warn-soft)' }}
-            >
-              보정 · {grindSpec.basketTip}
-            </div>
-          )}
         </div>
       </div>
     </section>
   );
 
-  // --- STEP 03: REALTIME RECIPE & RATIO CALCULATOR ---
-  const step3Card = (
-    <section className="bn-card p-4 sm:p-5 space-y-4">
+  // --- STEP 04: RECIPE SELECTION (REALTIME AI + OFFICIAL / BEGINNER / CHAMPIONSHIP) ---
+  const step4Card = (
+    <section className="bn-card p-4 sm:p-5 space-y-4 min-w-0 max-w-full overflow-hidden">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <StepNumBadge num="03" />
-          <h2 className="text-lg font-bold text-[#f5f5f3] whitespace-nowrap truncate">실시간 레시피 · 비율</h2>
+          <StepNumBadge num="04" />
+          <h2 className="text-lg font-bold text-[#f5f5f3] whitespace-nowrap truncate">레시피 선택</h2>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -899,7 +910,7 @@ export const BrewTab: React.FC = () => {
         </div>
       </div>
 
-      {/* Realtime Context Adaptation + Gemini AI Live Recipe Box */}
+      {/* 1. Realtime Gemini AI Recipe Option */}
       <div
         className="rounded p-3.5 space-y-3 border"
         style={{
@@ -910,12 +921,9 @@ export const BrewTab: React.FC = () => {
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span
-                className="text-xs font-bold inline-flex items-center gap-1"
-                style={{ color: 'var(--bn-accent)' }}
-              >
+              <span className="text-xs font-bold inline-flex items-center gap-1" style={{ color: 'var(--bn-accent)' }}>
                 <IconSparkles size={13} />
-                <span>{isAiActive ? 'AI 실시간 맞춤 레시피 적용 중' : '실시간 원두·장비 맞춤 엔진'}</span>
+                <span>{isAiActive ? '실시간 AI 레시피 선택됨' : '실시간 AI 맞춤 레시피'}</span>
               </span>
               {activeSkill.enabled && (
                 <span
@@ -923,14 +931,6 @@ export const BrewTab: React.FC = () => {
                   style={{ borderColor: 'var(--bn-accent-border)', background: 'var(--bn-surface)' }}
                 >
                   스킬 · {activeSkill.name}
-                </span>
-              )}
-              {isAiActive && activeRecipe.aiModel && (
-                <span
-                  className="text-[11px] px-1.5 py-0.5 rounded-[2px] border text-[#b4b4be]"
-                  style={{ borderColor: 'var(--bn-border)' }}
-                >
-                  {activeRecipe.aiModel}
                 </span>
               )}
               {isAiStale && (
@@ -946,7 +946,9 @@ export const BrewTab: React.FC = () => {
                 </span>
               )}
             </div>
-            <div className="text-xs text-[#d6d6de] font-medium truncate">{liveAdapt.headline}</div>
+            <div className="text-xs text-[#d6d6de] font-medium break-words">
+              {liveAdapt.headline} · {s.isIced ? 'ICE' : 'HOT'} · {activeGrinder.name}
+            </div>
           </div>
           <button
             type="button"
@@ -959,24 +961,8 @@ export const BrewTab: React.FC = () => {
           </button>
         </div>
 
-        {/* Live auto-adapted bullets */}
-        {!isAiActive && liveAdapt.bullets.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {liveAdapt.bullets.map((b, idx) => (
-              <span
-                key={idx}
-                className="text-[11px] px-2 py-0.5 rounded-[2px] border text-[#c8c8d2]"
-                style={{ borderColor: 'var(--bn-border)', background: 'var(--bn-surface)' }}
-              >
-                {b}
-              </span>
-            ))}
-          </div>
-        )}
-
-        {/* Style Preference Chips for AI Generation */}
-        {hasGeminiKey && (
-          <div className="space-y-2">
+        {hasGeminiKey ? (
+          <div className="space-y-2.5">
             <div className="flex items-center gap-1.5 flex-wrap">
               {[
                 { label: activeSkill.enabled ? '스킬 기본 (바디·단맛)' : '균형 잡힌 맛', val: '' },
@@ -1000,44 +986,54 @@ export const BrewTab: React.FC = () => {
                 type="button"
                 disabled={aiLoading}
                 onClick={handleGenerateAiRecipe}
-                className="bn-btn-accent flex-1 min-w-[200px] py-2.5 px-3.5 text-xs font-bold"
+                className="bn-btn-accent flex-1 min-w-[190px] py-2.5 px-3.5 text-xs font-bold"
               >
                 <IconSparkles size={14} />
                 <span>
                   {aiLoading
-                    ? '바리스타 스킬 기준으로 레시피 설계 중...'
+                    ? '바리스타 스킬 기준으로 실시간 레시피 생성 중...'
                     : isAiActive
                       ? '현재 조건으로 AI 레시피 다시 생성'
-                      : `${activeSkill.enabled ? `${activeSkill.name} ` : ''}AI 실시간 맞춤 레시피 생성`}
+                      : 'AI 실시간 맞춤 레시피 생성'}
                 </span>
               </button>
 
               {isAiActive && (
-                <>
-                  <button
-                    type="button"
-                    onClick={saveLiveAiRecipeToLibrary}
-                    className="bn-btn-ghost px-3 py-2.5 text-xs font-semibold shrink-0"
-                  >
-                    보관함에 저장
-                  </button>
-                  <button
-                    type="button"
-                    onClick={clearLiveAiRecipe}
-                    className="bn-btn-ghost px-3 py-2.5 text-xs shrink-0"
-                  >
-                    프리셋 복귀
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={clearLiveAiRecipe}
+                  className="bn-btn-ghost px-3 py-2.5 text-xs shrink-0"
+                >
+                  프리셋 선택
+                </button>
               )}
             </div>
-          </div>
-        )}
 
-        {!hasGeminiKey && (
+            {isAiActive && (
+              <div
+                className="px-3 py-2 rounded border text-xs flex items-center justify-between gap-2 flex-wrap"
+                style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-accent-border)' }}
+              >
+                <div className="min-w-0">
+                  <div className="font-bold text-[#f5f5f3] truncate">{activeRecipe.title}</div>
+                  <div className="text-[11px] text-[#9a9aa6] tabular mt-0.5">
+                    1:{fmtNum(activeRecipe.ratio, 1)} · {activeRecipe.tempC}°C · {activeRecipe.aiModel || 'Gemini'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => goStep(5)}
+                  className="bn-btn-accent px-2.5 py-1 text-[11px] font-bold shrink-0"
+                >
+                  05 세팅 보기 →
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
           <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
             <span className="text-xs text-[#9a9aa6]">
-              설정에서 무료 Gemini API 키를 등록하면 <strong>{activeSkill.name}</strong> 스킬 기준으로 실시간 맞춤 레시피를 바로 생성할 수 있습니다.
+              설정에서 무료 Gemini API 키를 등록하면 <strong>{activeSkill.name}</strong> 스킬로 실시간 레시피를 생성할 수 있습니다.
             </span>
             <button
               type="button"
@@ -1045,7 +1041,7 @@ export const BrewTab: React.FC = () => {
               className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold shrink-0"
             >
               <IconSettings size={13} />
-              <span>설정에서 Gemini 연동 →</span>
+              <span>Gemini 연동 →</span>
             </button>
           </div>
         )}
@@ -1058,58 +1054,12 @@ export const BrewTab: React.FC = () => {
             {aiError}
           </div>
         )}
-
-        {/* AI Barista Strategy, Tips & Troubleshooting */}
-        {isAiActive && (
-          <div
-            className="p-3 rounded border space-y-2 text-xs"
-            style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
-          >
-            {activeRecipe.aiGrindAdvice && (
-              <div className="text-[#d6d6de]">
-                <span className="font-bold" style={{ color: 'var(--bn-accent)' }}>
-                  분쇄도 조언 ·{' '}
-                </span>
-                {activeRecipe.aiGrindAdvice}
-              </div>
-            )}
-            {activeRecipe.aiBaristaTips && activeRecipe.aiBaristaTips.length > 0 && (
-              <ul className="space-y-1 text-[#b4b4be] list-disc pl-4">
-                {activeRecipe.aiBaristaTips.map((tip, idx) => (
-                  <li key={idx}>{tip}</li>
-                ))}
-              </ul>
-            )}
-            {(activeRecipe.aiTroubleshootBitter || activeRecipe.aiTroubleshootSour) && (
-              <div
-                className="pt-2 border-t space-y-1 text-[11px] text-[#b4b4be]"
-                style={{ borderColor: 'var(--bn-border)' }}
-              >
-                <div className="font-bold text-[#d6d6de]">바리스타 조정 팁 (트러블슈팅)</div>
-                {activeRecipe.aiTroubleshootBitter && (
-                  <div>
-                    <span className="text-[#9a9aa6] font-semibold">쓰거나 떫을 때: </span>
-                    {activeRecipe.aiTroubleshootBitter}
-                  </div>
-                )}
-                {activeRecipe.aiTroubleshootSour && (
-                  <div>
-                    <span className="text-[#9a9aa6] font-semibold">산미가 튀거나 밍밍할 때: </span>
-                    {activeRecipe.aiTroubleshootSour}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
-      {/* Tier Filter Pills & Preset Recipes */}
+      {/* 2. Preset Recipes List (Official / Beginner / Championship or Espresso Tiers) */}
       <div className="space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs text-[#9a9aa6] font-semibold">
-            베이스 프리셋 레시피 (원두·도징 실시간 자동 보정)
-          </span>
+        <div className="text-xs text-[#9a9aa6] font-semibold">
+          {isDrip ? '공식 · 초보자 · 챔피언십 레시피 목록' : '에스프레소 레시피 목록'}
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
@@ -1193,30 +1143,38 @@ export const BrewTab: React.FC = () => {
           </div>
         )}
       </div>
+    </section>
+  );
 
-      {/* Active Recipe Detail & Live Ratio Calculator */}
-      <div className="bn-subcard p-4 space-y-3.5">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="text-base font-bold text-[#f5f5f3]">{activeRecipe.title}</div>
-              {isAiActive && (
-                <span
-                  className="text-[11px] font-bold px-1.5 py-0.5 rounded-[2px] border"
-                  style={{
-                    borderColor: 'var(--bn-accent)',
-                    color: 'var(--bn-accent)',
-                    background: 'var(--bn-accent-soft)'
-                  }}
-                >
-                  AI 맞춤
-                </span>
-              )}
-            </div>
-            <div className="text-xs text-[#9a9aa6] mt-1 leading-relaxed">{activeRecipe.desc}</div>
-          </div>
-          {!isAiActive && (
-            <div className="flex items-center gap-1.5 shrink-0">
+  // --- STEP 05: SELECTED RECIPE EXTRACTION SETTINGS & GUIDE (TEMP, GRIND DIAL, POUR SCHEDULE) ---
+  const step5Card = (
+    <section className="bn-card p-4 sm:p-5 space-y-4 min-w-0 max-w-full overflow-hidden">
+      <div className="flex items-start justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2 min-w-0">
+          <StepNumBadge num="05" />
+          <h2 className="text-lg font-bold text-[#f5f5f3] truncate">추출 레시피 · 세팅</h2>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+          <button
+            type="button"
+            onClick={handleCopyRecipeSummary}
+            className="bn-btn-ghost px-2.5 py-1.5 text-xs font-semibold"
+            title="선택된 추출 레시피 텍스트 복사"
+          >
+            <IconClipboard size={13} />
+            <span>공유 복사</span>
+          </button>
+          {isAiActive ? (
+            <button
+              type="button"
+              onClick={saveLiveAiRecipeToLibrary}
+              className="bn-btn-ghost px-2.5 py-1.5 text-xs font-semibold"
+            >
+              보관함 저장
+            </button>
+          ) : (
+            <>
               <button
                 type="button"
                 onClick={() => setModal({ type: 'pourGuide', recipeId: activeRecipe.id })}
@@ -1236,131 +1194,127 @@ export const BrewTab: React.FC = () => {
                   <span>설명</span>
                 </a>
               )}
-            </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Selected Recipe Title & Adaptation Summary */}
+      <div className="bn-subcard p-3.5 space-y-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-base font-bold text-[#f5f5f3]">{activeRecipe.title}</span>
+          {isAiActive && (
+            <span
+              className="text-[11px] font-bold px-1.5 py-0.5 rounded-[2px] border"
+              style={{
+                borderColor: 'var(--bn-accent)',
+                color: 'var(--bn-accent)',
+                background: 'var(--bn-accent-soft)'
+              }}
+            >
+              AI 맞춤{activeRecipe.aiSkillName ? ` · ${activeRecipe.aiSkillName}` : ''}
+            </span>
+          )}
+          <span
+            className="text-[11px] font-semibold px-1.5 py-0.5 rounded-[2px] border text-[#c8c8d2]"
+            style={{ borderColor: 'var(--bn-border)' }}
+          >
+            {isDrip ? '브루잉' : '에스프레소'} · {s.isIced ? 'ICE' : 'HOT'}
+          </span>
+        </div>
+        <div className="text-xs text-[#9a9aa6] leading-relaxed">{activeRecipe.desc}</div>
+        {liveAdapt.bullets.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {liveAdapt.bullets.map((b, idx) => (
+              <span
+                key={idx}
+                className="text-[11px] px-2 py-0.5 rounded-[2px] border text-[#c8c8d2]"
+                style={{ borderColor: 'var(--bn-border)', background: 'var(--bn-surface)' }}
+              >
+                {b}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Core Extraction Parameters: Dose / Ratio / Water Temp */}
+      <div className="grid grid-cols-3 gap-2">
+        <div
+          className="p-2.5 rounded border text-center space-y-1.5"
+          style={{ background: 'var(--bn-subcard)', borderColor: 'var(--bn-border)' }}
+        >
+          <div className="text-xs text-[#9a9aa6]">원두량</div>
+          <div className="flex items-center justify-between">
+            <button type="button" onClick={() => adjustDose(-1)} className="bn-btn-ghost w-7 h-7 text-sm font-bold">
+              -
+            </button>
+            <span className="text-base font-bold tabular text-[#f5f5f3]">{s.doseG}g</span>
+            <button type="button" onClick={() => adjustDose(1)} className="bn-btn-ghost w-7 h-7 text-sm font-bold">
+              +
+            </button>
+          </div>
+        </div>
+
+        <div
+          className="p-2.5 rounded border text-center space-y-1.5"
+          style={{ background: 'var(--bn-subcard)', borderColor: 'var(--bn-border)' }}
+        >
+          <div className="text-xs text-[#9a9aa6]">추출 비율</div>
+          <div className="flex items-center justify-between">
+            <button type="button" onClick={() => adjustRatio(-1)} className="bn-btn-ghost w-7 h-7 text-sm font-bold">
+              -
+            </button>
+            <span className="text-base font-bold tabular text-[#f5f5f3]">1:{fmtNum(s.ratio, 1)}</span>
+            <button type="button" onClick={() => adjustRatio(1)} className="bn-btn-ghost w-7 h-7 text-sm font-bold">
+              +
+            </button>
+          </div>
+        </div>
+
+        <div
+          className="p-2.5 rounded border text-center space-y-1.5"
+          style={{ background: 'var(--bn-subcard)', borderColor: 'var(--bn-border)' }}
+        >
+          <div className="text-xs text-[#9a9aa6]">물 온도</div>
+          <div className="flex items-center justify-between">
+            <button type="button" onClick={() => adjustTemp(-1)} className="bn-btn-ghost w-7 h-7 text-sm font-bold">
+              -
+            </button>
+            <span className="text-base font-bold tabular text-[#f5f5f3]">{s.tempC}°C</span>
+            <button type="button" onClick={() => adjustTemp(1)} className="bn-btn-ghost w-7 h-7 text-sm font-bold">
+              +
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Bean Recommended Temp + Target Water/Yield Summary */}
+      <div
+        className="px-3.5 py-3 rounded border space-y-2 text-xs"
+        style={{ background: 'var(--bn-subcard)', borderColor: 'var(--bn-border)' }}
+      >
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-[#9a9aa6]">
+            원두 권장 수온 · <strong className="text-[#f5f5f3] tabular">{tempRec.tempC}°C</strong>{' '}
+            <span className="text-[#8e8e98]">({tempRec.reason})</span>
+          </span>
+          {s.tempC !== tempRec.tempC && !isAiActive ? (
+            <button
+              type="button"
+              onClick={applyRecommendedTemp}
+              className="bn-btn-ghost px-2 py-0.5 text-[11px] font-semibold"
+            >
+              {tempRec.tempC}°C 맞추기
+            </button>
+          ) : (
+            <span className="font-semibold" style={{ color: 'var(--bn-sage)' }}>
+              ● 적정 수온 적용됨
+            </span>
           )}
         </div>
 
-        {isDrip && (
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-[#9a9aa6] font-semibold">추출 스타일</span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => toggleIced(false)}
-                className={`bn-pill px-3 py-1.5 text-xs ${!s.isIced ? 'active' : ''}`}
-              >
-                <IconFlame size={13} />
-                <span>HOT</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleIced(true)}
-                className={`bn-pill px-3 py-1.5 text-xs ${s.isIced ? 'active' : ''}`}
-              >
-                <IconSnowflake size={13} />
-                <span>ICE 급랭</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* 3 Big Steppers (Dose syncs grinder live, Temp shows bean recommendation) */}
-        <div className="grid grid-cols-3 gap-2">
-          <div
-            className="p-2.5 rounded border text-center space-y-1.5"
-            style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
-          >
-            <div className="text-xs text-[#9a9aa6]">원두 도징{hasSavedDose ? ' · 기본' : ''}</div>
-            <div className="flex items-center justify-between">
-              <button type="button" onClick={() => adjustDose(-1)} className="bn-btn-ghost w-8 h-8 text-sm font-bold">
-                -
-              </button>
-              <span className="text-base font-bold tabular text-[#f5f5f3]">{s.doseG}g</span>
-              <button type="button" onClick={() => adjustDose(1)} className="bn-btn-ghost w-8 h-8 text-sm font-bold">
-                +
-              </button>
-            </div>
-          </div>
-
-          <div
-            className="p-2.5 rounded border text-center space-y-1.5"
-            style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
-          >
-            <div className="text-xs text-[#9a9aa6]">추출 비율</div>
-            <div className="flex items-center justify-between">
-              <button type="button" onClick={() => adjustRatio(-1)} className="bn-btn-ghost w-8 h-8 text-sm font-bold">
-                -
-              </button>
-              <span className="text-base font-bold tabular text-[#f5f5f3]">1:{fmtNum(s.ratio, 1)}</span>
-              <button type="button" onClick={() => adjustRatio(1)} className="bn-btn-ghost w-8 h-8 text-sm font-bold">
-                +
-              </button>
-            </div>
-          </div>
-
-          <div
-            className="p-2.5 rounded border text-center space-y-1.5"
-            style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
-          >
-            <div className="text-xs text-[#9a9aa6]">추출 수온</div>
-            <div className="flex items-center justify-between">
-              <button type="button" onClick={() => adjustTemp(-1)} className="bn-btn-ghost w-8 h-8 text-sm font-bold">
-                -
-              </button>
-              <span className="text-base font-bold tabular text-[#f5f5f3]">{s.tempC}°C</span>
-              <button type="button" onClick={() => adjustTemp(1)} className="bn-btn-ghost w-8 h-8 text-sm font-bold">
-                +
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Live Bean Temperature & Grinder Sync Bar */}
-        <div
-          className="px-3 py-2.5 rounded border space-y-1.5 text-xs"
-          style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
-        >
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="text-[#9a9aa6]">
-              원두 권장 수온 ·{' '}
-              <strong className="text-[#f5f5f3] tabular">{tempRec.tempC}°C</strong>{' '}
-              <span className="text-[#8e8e98]">({tempRec.reason})</span>
-            </span>
-            {s.tempC !== tempRec.tempC && !isAiActive ? (
-              <button
-                type="button"
-                onClick={applyRecommendedTemp}
-                className="bn-btn-ghost px-2 py-0.5 text-[11px] font-semibold"
-              >
-                {tempRec.tempC}°C 맞추기
-              </button>
-            ) : (
-              <span className="font-semibold" style={{ color: 'var(--bn-sage)' }}>
-                ● 적정 수온 적용됨
-              </span>
-            )}
-          </div>
-          <div
-            className="flex items-center justify-between gap-2 pt-1.5 border-t flex-wrap"
-            style={{ borderColor: 'var(--bn-border)' }}
-          >
-            <span className="text-[#9a9aa6]">
-              연동 분쇄도 ·{' '}
-              <strong className="text-[#f5f5f3] tabular">
-                {activeGrinder.name} {formatGrinderVal(activeGrinder, s.grinderValue)}
-              </strong>
-            </span>
-            <span className="text-[#8e8e98] tabular">
-              권장 {formatGrinderVal(activeGrinder, grindSpec.min)}~{formatGrinderVal(activeGrinder, grindSpec.max)}
-            </span>
-          </div>
-        </div>
-
-        {/* Target Water / Yield & Appropriate Bypass */}
-        <div
-          className="px-3.5 py-3 rounded border space-y-2 text-sm"
-          style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
-        >
+        <div className="pt-2 border-t space-y-1.5 text-sm" style={{ borderColor: 'var(--bn-border)' }}>
           {isDrip ? (
             <>
               <div className="flex items-center justify-between">
@@ -1371,7 +1325,7 @@ export const BrewTab: React.FC = () => {
               </div>
               {s.isIced && dripSched && (
                 <div className="flex items-center justify-between text-xs text-[#b0b0ba]">
-                  <span>급랭 분할 (60% / 40%)</span>
+                  <span>ICE 급랭 분할 (60% / 40%)</span>
                   <span className="tabular font-semibold text-[#f5f5f3]">
                     뜨거운 물 {dripSched.hotWater}ml + 얼음 {dripSched.iceGrams}g
                   </span>
@@ -1383,14 +1337,11 @@ export const BrewTab: React.FC = () => {
               <div className="flex items-center justify-between">
                 <span className="text-[#9a9aa6]">목표 샷 추출량</span>
                 <span className="font-bold text-base tabular" style={{ color: 'var(--bn-accent)' }}>
-                  {fmtNum(targetYieldG, 1)}g
+                  {fmtNum(targetYieldG, 1)}g ({activeRecipe.targetMinSec || 25}~{activeRecipe.targetMaxSec || 32}초)
                 </span>
               </div>
               {bypassMl > 0 && (
-                <div
-                  className="flex items-center justify-between text-xs pt-2 border-t gap-2"
-                  style={{ borderColor: 'var(--bn-border)' }}
-                >
+                <div className="flex items-center justify-between text-xs gap-2">
                   <span className="text-[#9a9aa6] shrink-0">
                     {activeRecipe.waterOrder === 'milk_after' ? '권장 스팀 밀크' : '적정 가수량'}
                   </span>
@@ -1409,112 +1360,329 @@ export const BrewTab: React.FC = () => {
             </>
           )}
         </div>
+      </div>
 
-        {/* Live Adapted Step Schedule Preview */}
-        {isDrip && dripSched && dripSched.steps.length > 0 && (
-          <div className="space-y-2 pt-1">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-[#9a9aa6] font-semibold">실시간 단계별 주수 가이드</span>
-              <span className="text-[#8e8e98] tabular">총 예상 {fmtTime(dripSched.totalSec)}</span>
+      {/* Grinder Precision Dial Ruler Card (Calculated for Selected Recipe!) */}
+      <div className="bn-subcard p-3.5 space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-sm font-bold text-[#f5f5f3]">
+                {activeGrinder.name} · {grindSpec.label}
+              </span>
+              <span
+                className="text-xs px-2 py-0.5 rounded-[2px] border tabular text-[#b4b4be]"
+                style={{ borderColor: 'var(--bn-border)' }}
+              >
+                {grindSpec.micron}
+              </span>
             </div>
-            <div className="space-y-1.5">
-              {dripSched.steps.map((st) => (
-                <div
-                  key={st.idx}
-                  className="px-3 py-2 rounded border text-xs space-y-0.5"
-                  style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
+            <div className="text-xs text-[#9a9aa6] mt-1 tabular">
+              권장 {formatGrinderVal(activeGrinder, grindSpec.min)} ~ {formatGrinderVal(activeGrinder, grindSpec.max)}{' '}
+              · 시작 <strong className="text-[#f5f5f3]">{formatGrinderVal(activeGrinder, grindSpec.start)}</strong>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={applyRecommendedGrind}
+            className="bn-btn-ghost px-2.5 py-1.5 text-xs font-semibold shrink-0"
+          >
+            시작값 맞추기
+          </button>
+        </div>
+
+        {grindSpec.adjustments.length > 0 && (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {grindSpec.adjustments.map((adj, idx) => (
+              <span
+                key={idx}
+                className="text-[11px] font-semibold px-2 py-0.5 rounded-[2px] border"
+                style={{
+                  borderColor: 'var(--bn-accent-border)',
+                  background: 'var(--bn-accent-soft)',
+                  color: 'var(--bn-accent)'
+                }}
+              >
+                {adj}
+              </span>
+            ))}
+          </div>
+        )}
+
+        <div className="space-y-1.5">
+          <div
+            className="relative h-7 rounded-[2px] overflow-hidden bn-scale-ticks border"
+            style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
+          >
+            <div
+              className="absolute top-0 bottom-0"
+              style={{
+                left: `${zoneLeftPct}%`,
+                width: `${zoneWidthPct}%`,
+                background: 'var(--bn-accent-soft)',
+                borderLeft: '1px solid var(--bn-accent-border)',
+                borderRight: '1px solid var(--bn-accent-border)'
+              }}
+            />
+            <div
+              className="absolute top-0 bottom-0 w-[2px] bg-white/50"
+              style={{ left: `${startPct}%` }}
+              title={`권장 시작값 ${formatGrinderVal(activeGrinder, grindSpec.start)}`}
+            />
+            <div
+              className="absolute top-0 bottom-0 w-[3px] -translate-x-1/2 transition-all"
+              style={{
+                left: `${curPct}%`,
+                background: inZone ? 'var(--bn-accent)' : 'var(--bn-warn)'
+              }}
+            />
+          </div>
+          <div className="flex items-center justify-between text-xs text-[#8e8e98] tabular">
+            <span>곱게 ({formatGrinderVal(activeGrinder, scaleMin)})</span>
+            <span className="font-semibold" style={{ color: inZone ? 'var(--bn-sage)' : 'var(--bn-warn)' }}>
+              {inZone ? '● 권장 구간 내' : '▲ 권장 구간 이탈'}
+            </span>
+            <span>굵게 ({formatGrinderVal(activeGrinder, scaleMax)})</span>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
+          <div className="text-xs text-[#9a9aa6] truncate">{activeGrinder.burr}</div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => adjustGrinderVal(-1)}
+              className="bn-btn-ghost w-10 h-10 text-base font-bold"
+              title="곱게"
+            >
+              -
+            </button>
+            <div className="min-w-[96px] text-center font-bold text-lg tabular text-[#f5f5f3]">
+              {formatGrinderVal(activeGrinder, s.grinderValue)}
+            </div>
+            <button
+              type="button"
+              onClick={() => adjustGrinderVal(1)}
+              className="bn-btn-ghost w-10 h-10 text-base font-bold"
+              title="굵게"
+            >
+              +
+            </button>
+          </div>
+        </div>
+
+        {activeGrinder.rpm != null && (
+          <div
+            className="flex items-center justify-between gap-2 pt-2.5 border-t flex-wrap"
+            style={{ borderColor: 'var(--bn-border)' }}
+          >
+            <span className="text-xs text-[#9a9aa6] font-medium">가변 RPM</span>
+            <div className="flex items-center gap-1.5">
+              {[800, 900, 1100, 1400].map((rpm) => (
+                <button
+                  key={rpm}
+                  type="button"
+                  onClick={() => setGrinderRpm(rpm)}
+                  className={`bn-pill px-2.5 py-1 text-xs tabular ${s.grinderRpm === rpm ? 'active' : ''}`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-[#f5f5f3]">
-                      {st.idx + 1}. {st.label}
-                    </span>
-                    <span className="tabular font-semibold" style={{ color: 'var(--bn-accent)' }}>
-                      {fmtTime(st.startSec)}~{fmtTime(st.endSec)} · +{st.pourG}g (누적 {st.cumWater}g)
-                    </span>
-                  </div>
-                  <div className="text-[#9a9aa6] leading-relaxed">{st.tip}</div>
-                </div>
+                  {rpm}
+                </button>
               ))}
             </div>
           </div>
         )}
 
-        {/* EY% Calculator */}
-        <div>
-          <button
-            type="button"
-            onClick={toggleEyCalc}
-            className="text-xs text-[#9a9aa6] hover:text-[#f5f5f3] cursor-pointer"
+        {grindSpec.basketTip && (
+          <div
+            className="text-xs px-3 py-2 rounded border"
+            style={{ color: 'var(--bn-warn)', borderColor: 'rgba(217, 131, 78, 0.35)', background: 'var(--bn-warn-soft)' }}
           >
-            {s.showEyCalc ? '▼ EY% 수율 계산기 접기' : '▶ EY% 추출 수율 계산기 (TDS 입력)'}
-          </button>
-          {s.showEyCalc && (
-            <div
-              className="mt-2 flex items-center justify-between gap-2 px-3 py-2.5 rounded border"
-              style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
-            >
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-[#9a9aa6]">TDS (%)</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  placeholder={isDrip ? '1.35' : '9.50'}
-                  value={s.tdsPercent}
-                  onChange={(e) => setTdsPercent(e.target.value)}
-                  className="bn-input w-24 px-2.5 py-1.5 text-sm tabular"
-                />
+            보정 · {grindSpec.basketTip}
+          </div>
+        )}
+      </div>
+
+      {/* Step-by-step Pour Schedule (Drip) OR Pressure Profile (Espresso) */}
+      {isDrip && dripSched && dripSched.steps.length > 0 && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-[#9a9aa6] font-semibold">단계별 주수 가이드</span>
+            <span className="text-[#8e8e98] tabular">총 예상 {fmtTime(dripSched.totalSec)}</span>
+          </div>
+          <div className="space-y-1.5">
+            {dripSched.steps.map((st) => (
+              <div
+                key={st.idx}
+                className="px-3 py-2.5 rounded border text-xs space-y-0.5"
+                style={{ background: 'var(--bn-subcard)', borderColor: 'var(--bn-border)' }}
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-bold text-[#f5f5f3]">
+                    {st.idx + 1}. {st.label}
+                  </span>
+                  <span className="tabular font-semibold" style={{ color: 'var(--bn-accent)' }}>
+                    {fmtTime(st.startSec)}~{fmtTime(st.endSec)} · +{st.pourG}g (누적 {st.cumWater}g)
+                  </span>
+                </div>
+                <div className="text-[#9a9aa6] leading-relaxed break-words">{st.tip}</div>
               </div>
-              <div className="text-sm tabular">
-                <span className="text-[#9a9aa6] mr-1.5">추정 EY</span>
-                <span className="font-bold" style={{ color: 'var(--bn-accent)' }}>
-                  {eyPercent != null ? `${eyPercent.toFixed(1)}%` : '--'}
+            ))}
+          </div>
+        </div>
+      )}
+
+      {!isDrip && espPhases.length > 0 && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-[#9a9aa6] font-semibold">에스프레소 압력 · 프리인퓨전 프로파일</span>
+            <span className="text-[#8e8e98]">{activeRecipe.pressureNote || `${activeMachine.pressureBar} bar`}</span>
+          </div>
+          <div className="space-y-1.5">
+            {espPhases.map((p, idx) => (
+              <div
+                key={idx}
+                className="px-3 py-2 rounded border text-xs flex items-center justify-between gap-2 flex-wrap"
+                style={{ background: 'var(--bn-subcard)', borderColor: 'var(--bn-border)' }}
+              >
+                <span className="font-bold text-[#f5f5f3]">
+                  P{idx + 1}. {p.label}
+                </span>
+                <span className="tabular text-[#b4b4be]">
+                  {p.startSec}~{p.endSec}초 · <strong style={{ color: 'var(--bn-accent)' }}>{p.pressure}</strong>
                 </span>
               </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* AI Barista Strategy, Tips & Troubleshooting */}
+      {isAiActive && (
+        <div
+          className="p-3.5 rounded border space-y-2 text-xs"
+          style={{ background: 'var(--bn-subcard)', borderColor: 'var(--bn-accent-border)' }}
+        >
+          {activeRecipe.aiGrindAdvice && (
+            <div className="text-[#d6d6de]">
+              <span className="font-bold" style={{ color: 'var(--bn-accent)' }}>
+                분쇄도 조언 ·{' '}
+              </span>
+              {activeRecipe.aiGrindAdvice}
+            </div>
+          )}
+          {activeRecipe.aiBaristaTips && activeRecipe.aiBaristaTips.length > 0 && (
+            <ul className="space-y-1 text-[#b4b4be] list-disc pl-4">
+              {activeRecipe.aiBaristaTips.map((tip, idx) => (
+                <li key={idx}>{tip}</li>
+              ))}
+            </ul>
+          )}
+          {(activeRecipe.aiTroubleshootBitter || activeRecipe.aiTroubleshootSour) && (
+            <div
+              className="pt-2 border-t space-y-1 text-[11px] text-[#b4b4be]"
+              style={{ borderColor: 'var(--bn-border)' }}
+            >
+              <div className="font-bold text-[#d6d6de]">바리스타 조정 팁 (트러블슈팅)</div>
+              {activeRecipe.aiTroubleshootBitter && (
+                <div>
+                  <span className="text-[#9a9aa6] font-semibold">쓰거나 떫을 때: </span>
+                  {activeRecipe.aiTroubleshootBitter}
+                </div>
+              )}
+              {activeRecipe.aiTroubleshootSour && (
+                <div>
+                  <span className="text-[#9a9aa6] font-semibold">산미가 튀거나 밍밍할 때: </span>
+                  {activeRecipe.aiTroubleshootSour}
+                </div>
+              )}
             </div>
           )}
         </div>
+      )}
+
+      {/* EY% Calculator */}
+      <div>
+        <button
+          type="button"
+          onClick={toggleEyCalc}
+          className="text-xs text-[#9a9aa6] hover:text-[#f5f5f3] cursor-pointer"
+        >
+          {s.showEyCalc ? '▼ EY% 수율 계산기 접기' : '▶ EY% 추출 수율 계산기 (TDS 입력)'}
+        </button>
+        {s.showEyCalc && (
+          <div
+            className="mt-2 flex items-center justify-between gap-2 px-3 py-2.5 rounded border"
+            style={{ background: 'var(--bn-subcard)', borderColor: 'var(--bn-border)' }}
+          >
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-[#9a9aa6]">TDS (%)</span>
+              <input
+                type="number"
+                step="0.01"
+                placeholder={isDrip ? '1.35' : '9.50'}
+                value={s.tdsPercent}
+                onChange={(e) => setTdsPercent(e.target.value)}
+                className="bn-input w-24 px-2.5 py-1.5 text-sm tabular"
+              />
+            </div>
+            <div className="text-sm tabular">
+              <span className="text-[#9a9aa6] mr-1.5">추정 EY</span>
+              <span className="font-bold" style={{ color: 'var(--bn-accent)' }}>
+                {eyPercent != null ? `${eyPercent.toFixed(1)}%` : '--'}
+              </span>
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );
 
-  // --- STEP 04: TIMER & TASTING ---
-  const step4Card = <TimerPanel />;
+  // --- STEP 06: TIMER & TASTING LOG ---
+  const step6Card = <TimerPanel />;
 
   const summaryPill = [
     activeBean?.name || '원두',
     `${s.doseG}g`,
-    `${s.tempC}°C`,
+    `${isDrip ? '브루잉' : '에스프레소'}(${s.isIced ? 'ICE' : 'HOT'})`,
     isDrip
       ? `${activeDripper.name}${s.pourMethod === 'simpledrip' ? '+SimpleDrip' : ''}`
       : activeMachine.name,
-    `${activeGrinder.name} ${formatGrinderVal(activeGrinder, s.grinderValue)}`
+    `${activeGrinder.name} ${formatGrinderVal(activeGrinder, s.grinderValue)}`,
+    `${s.tempC}°C`
   ].join(' · ');
+
+  const spreadPrevLabel = spread === 2 ? '← 이전 (01 원두 · 02 모드)' : '← 이전 (03 장비 · 04 레시피)';
+  const spreadNextLabel = spread === 1 ? '다음: 03 장비 · 04 레시피 →' : '다음: 05 추출세팅 · 06 추출 →';
 
   return (
     <div className="space-y-4">
-      {/* Top 4-Step Progress Bar (Minimal Line Style) */}
+      {/* Top 6-Step Progress Bar (3x2 on folded mobile, 6-col on unfolded/wide) */}
       <div className="bn-card p-3 space-y-2">
-        <div className="grid grid-cols-4 gap-1.5">
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
           {STEP_META.map((item) => {
             const isActive = isUnfolded
               ? spread === 1
                 ? item.id <= 2
-                : item.id >= 3
+                : spread === 2
+                  ? item.id >= 3 && item.id <= 4
+                  : item.id >= 5
               : step === item.id;
-            const isPast = isUnfolded ? spread === 2 && item.id <= 2 : item.id < step;
+            const isPast = isUnfolded
+              ? (spread === 2 && item.id <= 2) || (spread === 3 && item.id <= 4)
+              : item.id < step;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => goStep(item.id)}
-                className="px-2 py-2.5 rounded text-center transition cursor-pointer border"
+                className="px-1.5 py-2 rounded text-center transition cursor-pointer border min-w-0"
                 style={{
                   borderColor: isActive ? 'var(--bn-accent)' : 'var(--bn-border)',
                   background: isActive ? 'var(--bn-accent-soft)' : 'transparent',
                   color: isActive ? 'var(--bn-accent)' : isPast ? 'var(--bn-ink)' : 'var(--bn-muted)'
                 }}
               >
-                <div className="text-xs font-bold tabular leading-none">{item.num}</div>
+                <div className="text-[11px] font-bold tabular leading-none">{item.num}</div>
                 <div className="text-xs font-semibold mt-1 truncate leading-tight">{item.short}</div>
               </button>
             );
@@ -1526,9 +1694,11 @@ export const BrewTab: React.FC = () => {
           <span className="shrink-0 font-semibold" style={{ color: 'var(--bn-accent)' }}>
             {isUnfolded
               ? spread === 1
-                ? '펼침 2단계 · 1~2단계'
-                : '펼침 2단계 · 3~4단계'
-              : `${step} / 4단계`}
+                ? '펼침 · 1~2단계'
+                : spread === 2
+                  ? '펼침 · 3~4단계'
+                  : '펼침 · 5~6단계'
+              : `${step} / 6단계`}
           </span>
         </div>
       </div>
@@ -1541,10 +1711,15 @@ export const BrewTab: React.FC = () => {
               {step1Card}
               {step2Card}
             </>
-          ) : (
+          ) : spread === 2 ? (
             <>
               {step3Card}
               {step4Card}
+            </>
+          ) : (
+            <>
+              {step5Card}
+              {step6Card}
             </>
           )
         ) : (
@@ -1553,6 +1728,8 @@ export const BrewTab: React.FC = () => {
             {step === 2 && step2Card}
             {step === 3 && step3Card}
             {step === 4 && step4Card}
+            {step === 5 && step5Card}
+            {step === 6 && step6Card}
           </>
         )}
       </div>
@@ -1567,15 +1744,15 @@ export const BrewTab: React.FC = () => {
               onClick={handlePrev}
               className="bn-btn-ghost px-4 py-3 text-sm font-bold disabled:opacity-35"
             >
-              ← 이전 (01 원두 · 02 장비)
+              {spread === 1 ? '← 이전 단계' : spreadPrevLabel}
             </button>
-            {spread === 1 ? (
+            {spread < 3 ? (
               <button
                 type="button"
                 onClick={handleNext}
                 className="bn-btn-accent px-5 py-3 text-sm font-bold"
               >
-                다음: 03 레시피 · 04 추출 →
+                {spreadNextLabel}
               </button>
             ) : (
               <button
@@ -1597,7 +1774,7 @@ export const BrewTab: React.FC = () => {
             >
               ← 이전{step > 1 ? ` (${STEP_META[step - 2].short})` : ''}
             </button>
-            {step < 4 ? (
+            {step < 6 ? (
               <button
                 type="button"
                 onClick={handleNext}
