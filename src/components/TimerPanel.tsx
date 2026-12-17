@@ -202,11 +202,13 @@ export const TimerPanel: React.FC = () => {
             <button
               type="button"
               onClick={finishBrew}
-              className="bn-btn-ghost px-3 py-2.5 text-xs font-semibold shrink-0"
-              title="기록 저장 없이 추출을 마치고 선택한 옵션들을 기본값(Default)으로 초기화합니다"
+              className={`px-3 py-2.5 text-xs font-semibold shrink-0 ${
+                s.timerFinished && !s.timerRunning ? 'bn-pill active' : 'bn-btn-ghost'
+              }`}
+              title="타이머를 종료하고 현재 세팅을 유지한 채 맛 피드백을 작성합니다"
             >
               <IconCheck size={14} />
-              <span>추출 완료</span>
+              <span>{s.timerFinished && !s.timerRunning ? '추출 완료됨' : '추출 완료'}</span>
             </button>
 
             <button
@@ -220,7 +222,7 @@ export const TimerPanel: React.FC = () => {
             </button>
           </div>
           <div className="text-[11px] text-[#8e8e98] leading-snug">
-            기록을 남기려면 아래 맛 피드백 작성 후 <strong>추출 기록 저장하기</strong>를, 기록 없이 마치려면 <strong>추출 완료</strong>를 눌러주세요.
+            <strong>추출 완료</strong>를 누르면 타이머만 종료되어 아래에서 피드백을 작성할 수 있습니다. 기록 없이 초기화하려면 맨 하단 <strong>브루잉 추출 완료 (기본값 초기화)</strong>를 눌러주세요.
           </div>
         </div>
 

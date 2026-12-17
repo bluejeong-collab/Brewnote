@@ -71,7 +71,7 @@ export const TastingCard: React.FC = () => {
   };
 
   return (
-    <section className="bn-card p-4 sm:p-5 space-y-4 min-w-0 max-w-full overflow-hidden">
+    <section id="tasting-card" className="bn-card p-4 sm:p-5 space-y-4 min-w-0 max-w-full overflow-hidden">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="min-w-0">
           <div className="text-xs uppercase tracking-[0.14em] text-[#9a9aa6] font-semibold">

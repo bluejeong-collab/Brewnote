@@ -149,7 +149,7 @@ export const BrewTab: React.FC = () => {
     toggleIced,
     toggleEyCalc,
     setTdsPercent,
-    finishBrew,
+    completeBrewAndReset,
     skillSyncRevision,
     scheduleAutoSync
   } = useBrew();
@@ -2195,7 +2195,7 @@ export const BrewTab: React.FC = () => {
             ) : (
               <button
                 type="button"
-                onClick={finishBrew}
+                onClick={completeBrewAndReset}
                 className="bn-btn-accent px-4 py-3 text-sm font-bold"
               >
                 ↺ 브루잉 추출 완료 (기본값 초기화)
@@ -2223,10 +2223,10 @@ export const BrewTab: React.FC = () => {
             ) : (
               <button
                 type="button"
-                onClick={finishBrew}
+                onClick={completeBrewAndReset}
                 className="bn-btn-accent flex-[1.4] py-3 text-sm font-bold"
               >
-                ↺ 추출 완료 (기본값 초기화)
+                ↺ 브루잉 추출 완료 (기본값 초기화)
               </button>
             )}
           </>

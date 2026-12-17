@@ -127,6 +127,7 @@ interface BrewContextValue {
   resetTimer: () => void;
   markPreInfusion: () => void;
   finishBrew: () => void;
+  completeBrewAndReset: () => void;
 
   // Tasting & Logging
   setTasteFeedback: (fb: string) => void;
@@ -1428,7 +1429,32 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
 
     finishBrew: () => {
-      playChime(880, 0.18, state.soundOn);
+      playChime(880, 0.18, stateRef.current.soundOn);
+      lastBeepStepRef.current = -1;
+      updateState((d) => {
+        d.session.timerRunning = false;
+        d.session.timerFinished = true;
+        if (d.session.elapsedSec === 0) {
+          const rec = getEffectiveRecipeFor(d);
+          const bean = getActiveBeanFor(d);
+          d.session.elapsedSec =
+            d.session.mode === 'espresso'
+              ? Math.round(((rec.targetMinSec || 26) + (rec.targetMaxSec || 30)) / 2)
+              : computeDripSchedule(rec, d.session.doseG * d.session.ratio, d.session.isIced, bean, d.session.doseG)
+                  .totalSec;
+        }
+        if (d.session.mode === 'espresso' && d.session.actualYieldG <= 0) {
+          d.session.actualYieldG = +(d.session.doseG * d.session.ratio).toFixed(1);
+        }
+      });
+      window.requestAnimationFrame(() => {
+        document.getElementById('tasting-card')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+      showToast('추출 타이머 완료 · 아래에서 맛 피드백을 작성해 저장하세요');
+    },
+
+    completeBrewAndReset: () => {
+      playChime(880, 0.18, stateRef.current.soundOn);
       lastBeepStepRef.current = -1;
       sessionHighResPhotoRef.current = undefined;
       setMobileTimerOpen(false);
@@ -1436,7 +1462,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         resetSessionToDefaultsMut(d);
       });
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      showToast('브루잉 추출 완료 · 선택한 옵션이 기본값으로 초기화되었습니다');
+      showToast('브루잉 추출 완료 · 모든 선택 옵션이 기본값으로 초기화되었습니다');
     },
 
     setTasteFeedback: (fb) =>
