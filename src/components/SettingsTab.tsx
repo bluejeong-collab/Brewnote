@@ -33,6 +33,7 @@ import {
   clearGooglePhotosConfig,
   createSampleTestPhotoBase64,
   getGooglePhotosConfig,
+  removePhotoFromGooglePhotosAlbum,
   saveGooglePhotosConfig,
   testGooglePhotosConnection,
   uploadPhotoToGooglePhotos
@@ -126,6 +127,13 @@ export const SettingsTab: React.FC = () => {
   const [gphotosLastAt, setGphotosLastAt] = useState<string>(initialGPhotos.lastUploadAt);
   const [testingGphotos, setTestingGphotos] = useState<boolean>(false);
   const [uploadingSamplePhoto, setUploadingSamplePhoto] = useState<boolean>(false);
+  const [removingSamplePhoto, setRemovingSamplePhoto] = useState<boolean>(false);
+  const [lastSampleMedia, setLastSampleMedia] = useState<{
+    albumId?: string;
+    albumTitle?: string;
+    mediaItemId?: string;
+    fileName?: string;
+  } | null>(null);
   const [gphotosMsg, setGphotosMsg] = useState<{ ok: boolean; text: string; url?: string } | null>(null);
   const [gphotosGuideOpen, setGphotosGuideOpen] = useState<boolean>(false);
 
@@ -344,11 +352,17 @@ export const SettingsTab: React.FC = () => {
       if (res.ok) {
         const latest = getGooglePhotosConfig();
         setGphotosLastAt(latest.lastUploadAt);
+        setLastSampleMedia({
+          albumId: res.albumId,
+          albumTitle: res.albumTitle || cleanAlbum,
+          mediaItemId: res.mediaItemId,
+          fileName: res.fileName
+        });
         markLocalStateUpdated();
         scheduleAutoSync();
         setGphotosMsg({
           ok: true,
-          text: `✓ 실제 테스트 이미지 업로드 성공! 구글 포토 "${res.albumTitle || cleanAlbum}" 앨범을 새로고침해 확인해 보세요.`,
+          text: `✓ 실제 테스트 이미지 업로드 성공! 옆의 [3. 테스트 사진 앨범 삭제 확인]을 눌러 삭제 연동도 바로 확인해 보세요.`,
           url: res.productUrl
         });
         showToast('테스트 사진 업로드 성공!');
@@ -365,6 +379,33 @@ export const SettingsTab: React.FC = () => {
       });
     } finally {
       setUploadingSamplePhoto(false);
+    }
+  };
+
+  const handleTestSamplePhotoRemove = async () => {
+    if (!lastSampleMedia) return;
+    setRemovingSamplePhoto(true);
+    setGphotosMsg(null);
+    const res = await removePhotoFromGooglePhotosAlbum({
+      albumId: lastSampleMedia.albumId,
+      albumTitle: lastSampleMedia.albumTitle || gphotosAlbum,
+      mediaItemId: lastSampleMedia.mediaItemId,
+      fileName: lastSampleMedia.fileName
+    });
+    setRemovingSamplePhoto(false);
+    if (res.ok && res.removed) {
+      setLastSampleMedia(null);
+      setGphotosMsg({
+        ok: true,
+        text: '✓ 구글 포토 전용 앨범에서 테스트 사진 자동 제거까지 성공했습니다! (앨범 탭을 새로고침해 확인해 보세요)'
+      });
+      showToast('앨범에서 테스트 사진이 정상 제거되었습니다');
+    } else {
+      const errDetail = res.error || '지원하지 않는 action이거나 삭제 권한이 아직 반영되지 않았습니다.';
+      setGphotosMsg({
+        ok: false,
+        text: `✕ 앨범 삭제 실패 원인: ${errDetail} — 아래 [연동 스크립트]에서 최신 appsscript.json과 Code.gs를 복사해 덮어쓰고, Apps Script에서 [실행(▷)] 권한 허용 후 [배포 관리 → 수정(✎) → 새 버전]으로 한 번만 업데이트해 주세요.`
+      });
     }
   };
 
@@ -923,13 +964,23 @@ export const SettingsTab: React.FC = () => {
             </button>
             <button
               type="button"
-              disabled={testingGphotos || uploadingSamplePhoto}
+              disabled={testingGphotos || uploadingSamplePhoto || removingSamplePhoto}
               onClick={() => void handleTestSamplePhotoUpload()}
               className="bn-btn-ghost px-3.5 py-2 text-xs font-bold"
             >
               <IconUpload size={13} />
               <span>{uploadingSamplePhoto ? '테스트 사진 전송 중...' : '2. 테스트 사진 올려보기'}</span>
             </button>
+            {lastSampleMedia && (
+              <button
+                type="button"
+                disabled={removingSamplePhoto}
+                onClick={() => void handleTestSamplePhotoRemove()}
+                className="bn-btn-ghost px-3.5 py-2 text-xs font-bold text-[#e03e36]"
+              >
+                {removingSamplePhoto ? '앨범에서 제거 중...' : '3. 테스트 사진 앨범 삭제 확인'}
+              </button>
+            )}
             {gphotosUrl.trim() && (
               <button
                 type="button"

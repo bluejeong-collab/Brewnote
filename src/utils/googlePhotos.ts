@@ -270,6 +270,7 @@ export async function uploadPhotoToGooglePhotos(params: {
 }
 
 export async function removePhotoFromGooglePhotosAlbum(params: {
+  logId?: string;
   albumId?: string;
   albumTitle?: string;
   mediaItemId?: string;
@@ -286,6 +287,7 @@ export async function removePhotoFromGooglePhotosAlbum(params: {
       {
         action: 'remove',
         secretKey: cfg.secretKey,
+        logId: params.logId || '',
         albumId: params.albumId || '',
         albumTitle: (params.albumTitle || cfg.albumTitle || DEFAULT_ALBUM_TITLE).trim(),
         mediaItemId: params.mediaItemId || '',
@@ -513,8 +515,8 @@ function doPost(e) {
 
       let targetMediaId = String(body.mediaItemId || '').trim();
 
-      // mediaItemId가 저장되기 전에 업로드된 이전 기록 사진도 파일명/URL로 앨범 내 검색하여 자동 매칭
-      if (!targetMediaId && (body.fileName || body.productUrl)) {
+      // mediaItemId가 저장되기 전에 업로드된 이전 기록 사진도 파일명/기록ID로 앨범 내 검색하여 자동 매칭
+      if (!targetMediaId && (body.fileName || body.logId || body.productUrl)) {
         const searchResp = UrlFetchApp.fetch('https://photoslibrary.googleapis.com/v1/mediaItems:search', {
           method: 'post',
           contentType: 'application/json',
@@ -525,9 +527,13 @@ function doPost(e) {
         if (searchResp.getResponseCode() === 200) {
           const searchJson = JSON.parse(searchResp.getContentText() || '{}');
           const items = searchJson.mediaItems || [];
+          const wantFile = String(body.fileName || '').toLowerCase();
+          const wantLogId = String(body.logId || '').toLowerCase();
           for (let i = 0; i < items.length; i++) {
+            const fn = String(items[i].filename || '').toLowerCase();
             if (
-              (body.fileName && items[i].filename === body.fileName) ||
+              (wantFile && fn === wantFile) ||
+              (wantLogId && fn.indexOf(wantLogId) !== -1) ||
               (body.productUrl && items[i].productUrl === body.productUrl)
             ) {
               targetMediaId = items[i].id || '';

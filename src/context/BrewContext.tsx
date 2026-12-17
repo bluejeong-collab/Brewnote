@@ -670,26 +670,26 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const updateState = useCallback(
-    (mutator: (draft: AppState) => void) => {
-      setState((prev) => {
-        const prevFp = getSyncFingerprint(prev);
-        const draft = structuredClone(prev);
-        mutator(draft);
-        saveState(draft);
-        stateRef.current = draft;
-        if (getSyncFingerprint(draft) !== prevFp) {
-          markLocalStateUpdated();
-          scheduleAutoSync();
-        }
-        return draft;
-      });
+    (mutator: (draft: AppState) => void): AppState => {
+      const prev = stateRef.current;
+      const prevFp = getSyncFingerprint(prev);
+      const draft = structuredClone(prev);
+      mutator(draft);
+      saveState(draft);
+      stateRef.current = draft;
+      setState(draft);
+      if (getSyncFingerprint(draft) !== prevFp) {
+        markLocalStateUpdated();
+        scheduleAutoSync();
+      }
+      return draft;
     },
     [scheduleAutoSync]
   );
 
   const uploadLogPhotoToGoogle = useCallback(
-    async (logId: string, highResBase64?: string): Promise<boolean> => {
-      const target = stateRef.current.logs.find((l) => l.id === logId);
+    async (logId: string, highResBase64?: string, logOverride?: BrewLog): Promise<boolean> => {
+      const target = logOverride || stateRef.current.logs.find((l) => l.id === logId);
       const imgSource = highResBase64 || target?.photoDataUrl;
       if (!target || !imgSource) {
         showToast('업로드할 사진이 없습니다');
@@ -753,39 +753,40 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     requestScreenWakeLock();
     const id = window.setInterval(() => {
-      setState((prev) => {
-        if (!prev.session.timerRunning) return prev;
-        const nextElapsed = prev.session.elapsedSec + 1;
+      const prev = stateRef.current;
+      if (!prev.session.timerRunning) return;
+      const nextElapsed = prev.session.elapsedSec + 1;
 
-        if (prev.session.mode === 'drip') {
-          const rec = getEffectiveRecipeFor(prev);
-          const bean = getActiveBeanFor(prev);
-          const sched = computeDripSchedule(
-            rec,
-            prev.session.doseG * prev.session.ratio,
-            prev.session.isIced,
-            bean,
-            prev.session.doseG
-          );
-          const curIdx = sched.steps.findIndex((st) => nextElapsed >= st.startSec && nextElapsed < st.endSec);
-          if (curIdx > 0 && curIdx !== lastBeepStepRef.current) {
-            lastBeepStepRef.current = curIdx;
-            playChime(880, 0.15, prev.soundOn);
-          }
-          if (nextElapsed >= sched.totalSec && lastBeepStepRef.current !== 999) {
-            lastBeepStepRef.current = 999;
-            playChime(1046, 0.25, prev.soundOn);
-          }
+      if (prev.session.mode === 'drip') {
+        const rec = getEffectiveRecipeFor(prev);
+        const bean = getActiveBeanFor(prev);
+        const sched = computeDripSchedule(
+          rec,
+          prev.session.doseG * prev.session.ratio,
+          prev.session.isIced,
+          bean,
+          prev.session.doseG
+        );
+        const curIdx = sched.steps.findIndex((st) => nextElapsed >= st.startSec && nextElapsed < st.endSec);
+        if (curIdx > 0 && curIdx !== lastBeepStepRef.current) {
+          lastBeepStepRef.current = curIdx;
+          playChime(880, 0.15, prev.soundOn);
         }
+        if (nextElapsed >= sched.totalSec && lastBeepStepRef.current !== 999) {
+          lastBeepStepRef.current = 999;
+          playChime(1046, 0.25, prev.soundOn);
+        }
+      }
 
-        return {
-          ...prev,
-          session: {
-            ...prev.session,
-            elapsedSec: nextElapsed
-          }
-        };
-      });
+      const nextState: AppState = {
+        ...prev,
+        session: {
+          ...prev.session,
+          elapsedSec: nextElapsed
+        }
+      };
+      stateRef.current = nextState;
+      setState(nextState);
     }, 1000);
 
     return () => {
@@ -1376,27 +1377,29 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setActualYieldG: (val) => updateState((d) => { d.session.actualYieldG = val; }),
 
     startOrPauseTimer: () => {
-      setState((prev) => {
-        const draft = structuredClone(prev);
-        if (draft.session.timerRunning) {
-          draft.session.timerRunning = false;
-          return draft;
-        }
-        if (draft.session.timerFinished) {
-          draft.session.elapsedSec = 0;
-          draft.session.preInfusionSec = 0;
-          draft.session.timerFinished = false;
-          lastBeepStepRef.current = -1;
-        }
-        draft.session.timerRunning = true;
-        playChime(660, 0.12, draft.soundOn);
-        return draft;
-      });
+      const draft = structuredClone(stateRef.current);
+      if (draft.session.timerRunning) {
+        draft.session.timerRunning = false;
+        stateRef.current = draft;
+        setState(draft);
+        return;
+      }
+      if (draft.session.timerFinished) {
+        draft.session.elapsedSec = 0;
+        draft.session.preInfusionSec = 0;
+        draft.session.timerFinished = false;
+        lastBeepStepRef.current = -1;
+      }
+      draft.session.timerRunning = true;
+      playChime(660, 0.12, draft.soundOn);
+      stateRef.current = draft;
+      setState(draft);
     },
 
     resetTimer: () => {
       lastBeepStepRef.current = -1;
-      setState((prev) => ({
+      const prev = stateRef.current;
+      const nextState: AppState = {
         ...prev,
         session: {
           ...prev.session,
@@ -1405,17 +1408,22 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
           preInfusionSec: 0,
           timerFinished: false
         }
-      }));
+      };
+      stateRef.current = nextState;
+      setState(nextState);
     },
 
     markPreInfusion: () => {
-      if (state.session.elapsedSec <= 0) return;
-      const pi = state.session.elapsedSec;
-      playChime(920, 0.08, state.soundOn);
-      setState((prev) => ({
+      const prev = stateRef.current;
+      if (prev.session.elapsedSec <= 0) return;
+      const pi = prev.session.elapsedSec;
+      playChime(920, 0.08, prev.soundOn);
+      const nextState: AppState = {
         ...prev,
-        session: { ...prev.session, preInfusionSec: prev.session.elapsedSec }
-      }));
+        session: { ...prev.session, preInfusionSec: pi }
+      };
+      stateRef.current = nextState;
+      setState(nextState);
       showToast(`프리인퓨전 ${pi}초 기록됨`);
     },
 
@@ -1557,7 +1565,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const logToUpload = createdLog as BrewLog | null;
       if (logToUpload && logToUpload.photoDataUrl && isGooglePhotosReady()) {
         const imgPayload = pendingHighRes || logToUpload.photoDataUrl;
-        void uploadLogPhotoToGoogle(logToUpload.id, imgPayload);
+        void uploadLogPhotoToGoogle(logToUpload.id, imgPayload, logToUpload);
       }
     },
 
@@ -1627,6 +1635,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         (oldSnap.googlePhotoUploaded || oldSnap.googlePhotoMediaItemId || oldSnap.googlePhotoUrl)
       ) {
         void removePhotoFromGooglePhotosAlbum({
+          logId: oldSnap.id,
           albumId: oldSnap.googlePhotoAlbumId,
           albumTitle: oldSnap.googlePhotoAlbum,
           mediaItemId: oldSnap.googlePhotoMediaItemId,
@@ -1638,30 +1647,29 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const snap = updatedSnapshot as BrewLog | null;
       if (photoChanged && snap && snap.photoDataUrl && isGooglePhotosReady()) {
         const payload = highResBase64 || snap.photoDataUrl;
-        void uploadLogPhotoToGoogle(snap.id, payload);
+        void uploadLogPhotoToGoogle(snap.id, payload, snap);
       }
     },
 
-    uploadLogPhotoToGoogle,
+    uploadLogPhotoToGoogle: (logId, highResBase64) => uploadLogPhotoToGoogle(logId, highResBase64),
     uploadingPhotoLogId,
 
     deleteLog: (logId) => {
-      let deletedSnapshot: BrewLog | null = null;
+      const existingTarget = stateRef.current.logs.find((l) => l.id === logId);
+      const removed = existingTarget ? structuredClone(existingTarget) : null;
       updateState((d) => {
-        const found = d.logs.find((l) => l.id === logId);
-        if (found) deletedSnapshot = structuredClone(found);
         d.logs = d.logs.filter((l) => l.id !== logId);
       });
 
-      const removed = deletedSnapshot as BrewLog | null;
       if (
         removed &&
         isGooglePhotosReady() &&
-        (removed.googlePhotoUploaded || removed.googlePhotoMediaItemId || removed.googlePhotoUrl)
+        (removed.googlePhotoUploaded || removed.googlePhotoMediaItemId || removed.googlePhotoUrl || removed.photoDataUrl)
       ) {
         showToast('추출 기록 삭제 · 구글 포토 앨범에서도 사진을 제거하는 중...');
         void (async () => {
           const res = await removePhotoFromGooglePhotosAlbum({
+            logId: removed.id,
             albumId: removed.googlePhotoAlbumId,
             albumTitle: removed.googlePhotoAlbum,
             mediaItemId: removed.googlePhotoMediaItemId,
