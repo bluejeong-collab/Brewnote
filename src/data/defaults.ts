@@ -171,7 +171,7 @@ export function createDefaultState(): AppState {
       "구운아몬드",
       "카라멜"
     ],
-    "nextDialInNote": "브레빌 920 롱블랙 · 말코닉 X64 SD 1.0 · 94°C 추천",
+    "nextDialInNote": "브레빌 920 롱블랙 · 말코닉 X64 SD 1.0 · 90°C 추천",
     "nextDialIn": {
       "mode": "espresso",
       "recipeId": "r_esp_longblack",
@@ -179,7 +179,7 @@ export function createDefaultState(): AppState {
       "machineId": "m_breville920",
       "grinderId": "g_x64sd",
       "grinderValue": 1,
-      "tempC": 94,
+      "tempC": 90,
       "ratio": 2,
       "doseG": 18,
       "bypassWaterMl": 100,
@@ -187,7 +187,7 @@ export function createDefaultState(): AppState {
       "feedbackLabel": "이전 피드백(시고 밍밍함) 반영",
       "changes": [
         "말코닉 X64 SD 1.2 → 1.0 눈금",
-        "PID 수온 93°C → 94°C"
+        "PID 수온 89°C → 90°C"
       ]
     }
   },
@@ -287,38 +287,32 @@ export function createDefaultState(): AppState {
   }
 ],
     session: {
-  "beanId": "bean_guatemala",
-  "mode": "espresso",
+  "beanId": "bean_ethiopia",
+  "mode": "drip",
   "dripperId": "bluebottle",
   "pourMethod": "kettle",
   "dripTier": "all",
   "espTier": "all",
   "machineId": "m_breville920",
   "popPressMedia": "분쇄 원두",
-  "grinderId": "g_x64sd",
-  "grinderValue": 1,
+  "grinderId": "g_kultra",
+  "grinderValue": 7.8,
   "grinderRpm": 900,
-  "recipeId": "r_esp_longblack",
+  "recipeId": "r_bb_official",
   "doseG": 18,
-  "ratio": 2,
+  "ratio": 15,
   "tempC": 94,
   "isIced": false,
-  "bypassWaterMl": 100,
+  "bypassWaterMl": 0,
   "tdsPercent": "",
   "showEyCalc": false,
-  "appliedDialIn": {
-    "beanId": "bean_guatemala",
-    "feedbackLabel": "이전 피드백(시고 밍밍함) 반영",
-    "changes": [
-      "말코닉 X64 SD 1.2 → 1.0 눈금",
-      "PID 수온 93°C → 94°C"
-    ]
-  },
+  "appliedDialIn": null,
+  "liveAiRecipe": null,
   "elapsedSec": 0,
   "preInfusionSec": 0,
   "timerRunning": false,
   "timerFinished": false,
-  "actualYieldG": 36,
+  "actualYieldG": 270,
   "rating": 4,
   "tasteFeedback": "",
   "sensory": {

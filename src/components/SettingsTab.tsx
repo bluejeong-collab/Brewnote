@@ -24,9 +24,19 @@ import {
   verifyAndDiscoverGist
 } from '../utils/gistSync';
 import {
+  GOOGLE_APPS_SCRIPT_CODE,
+  GOOGLE_APPS_SCRIPT_MANIFEST,
+  clearGooglePhotosConfig,
+  getGooglePhotosConfig,
+  saveGooglePhotosConfig,
+  testGooglePhotosConnection
+} from '../utils/googlePhotos';
+import {
   IconArrowUpDown,
   IconBell,
   IconBook,
+  IconCamera,
+  IconClipboard,
   IconCloud,
   IconDownload,
   IconRefresh,
@@ -97,6 +107,17 @@ export const SettingsTab: React.FC = () => {
   const [testingGist, setTestingGist] = useState(false);
   const [gistMsg, setGistMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [gistAdvancedOpen, setGistAdvancedOpen] = useState(false);
+
+  // Google Photos Auto-Upload states
+  const initialGPhotos = getGooglePhotosConfig();
+  const [gphotosEnabled, setGphotosEnabled] = useState<boolean>(initialGPhotos.enabled);
+  const [gphotosUrl, setGphotosUrl] = useState<string>(initialGPhotos.webAppUrl);
+  const [gphotosAlbum, setGphotosAlbum] = useState<string>(initialGPhotos.albumTitle);
+  const [gphotosSecret, setGphotosSecret] = useState<string>(initialGPhotos.secretKey);
+  const [gphotosLastAt, setGphotosLastAt] = useState<string>(initialGPhotos.lastUploadAt);
+  const [testingGphotos, setTestingGphotos] = useState<boolean>(false);
+  const [gphotosMsg, setGphotosMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [gphotosGuideOpen, setGphotosGuideOpen] = useState<boolean>(false);
 
   useEffect(() => {
     setGistIdInput(gistId);
@@ -183,6 +204,69 @@ export const SettingsTab: React.FC = () => {
     setGistMsg(null);
     refreshGistConfig();
     showToast('이 기기의 클라우드 동기화 연결을 해제했습니다 (로컬 데이터는 유지됩니다)');
+  };
+
+  const handleSaveAndTestGooglePhotos = async () => {
+    const cleanUrl = gphotosUrl.trim();
+    const cleanAlbum = gphotosAlbum.trim() || 'BREWNOTE 추출 기록';
+    if (!cleanUrl) {
+      showToast('Google Apps Script 웹 앱 URL을 입력해 주세요');
+      return;
+    }
+    setTestingGphotos(true);
+    setGphotosMsg(null);
+    const saved = saveGooglePhotosConfig({
+      enabled: true,
+      webAppUrl: cleanUrl,
+      albumTitle: cleanAlbum,
+      secretKey: gphotosSecret.trim()
+    });
+    setGphotosEnabled(saved.enabled);
+    setGphotosAlbum(saved.albumTitle);
+
+    const res = await testGooglePhotosConnection(saved);
+    setTestingGphotos(false);
+    setGphotosMsg({ ok: res.ok, text: res.message });
+    if (res.ok) {
+      showToast(`구글 포토 "${res.albumTitle || cleanAlbum}" 앨범 연결 완료`);
+    }
+  };
+
+  const handleToggleGooglePhotosEnabled = () => {
+    const next = !gphotosEnabled;
+    const saved = saveGooglePhotosConfig({
+      enabled: next,
+      webAppUrl: gphotosUrl,
+      albumTitle: gphotosAlbum,
+      secretKey: gphotosSecret
+    });
+    setGphotosEnabled(saved.enabled);
+    showToast(
+      next
+        ? `구글 포토(${saved.albumTitle}) 자동 업로드 ON`
+        : '구글 포토 자동 업로드 OFF'
+    );
+  };
+
+  const handleDisconnectGooglePhotos = () => {
+    clearGooglePhotosConfig();
+    const def = getGooglePhotosConfig();
+    setGphotosEnabled(def.enabled);
+    setGphotosUrl('');
+    setGphotosAlbum(def.albumTitle);
+    setGphotosSecret('');
+    setGphotosLastAt('');
+    setGphotosMsg(null);
+    showToast('구글 포토 자동 업로드 설정을 초기화했습니다');
+  };
+
+  const handleCopyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(`${label} 코드가 클립보드에 복사되었습니다`);
+    } catch {
+      showToast('클립보드 복사를 지원하지 않는 브라우저입니다');
+    }
   };
 
   const handleToggleSkillEnabled = () => {
@@ -514,6 +598,172 @@ export const SettingsTab: React.FC = () => {
             <div>1. 우측 상단 <strong>10초 무료 토큰 발급 ↗</strong> 클릭 → GitHub 로그인 → <code>gist</code> 체크 확인 후 맨 아래 <strong>Generate token</strong> 클릭</div>
             <div>2. 생성된 <code>ghp_...</code> 토큰을 복사해 PC에 붙여넣고 <strong>연결 테스트 · 저장</strong> 클릭</div>
             <div>3. 핸드폰(폴드8)에서도 같은 토큰을 붙여넣고 <strong>연결 테스트 · 저장</strong>을 누르면 PC와 자동으로 합쳐집니다.</div>
+          </div>
+        )}
+      </section>
+
+      {/* 0-B. Google Photos Specific Album Auto-Upload */}
+      <section className="bn-card p-5 space-y-4">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="min-w-[240px] flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <IconCamera size={16} />
+              <h2 className="text-base font-bold text-[#f5f5f3]">구글 포토 특정 앨범 자동 업로드</h2>
+              <span
+                className="text-xs font-semibold px-2 py-0.5 rounded-[2px] border"
+                style={{
+                  borderColor:
+                    gphotosUrl.trim() && gphotosEnabled
+                      ? 'rgba(99, 176, 125, 0.45)'
+                      : 'var(--bn-border)',
+                  background:
+                    gphotosUrl.trim() && gphotosEnabled ? 'var(--bn-sage-soft)' : 'transparent',
+                  color: gphotosUrl.trim() && gphotosEnabled ? 'var(--bn-sage)' : 'var(--bn-muted)'
+                }}
+              >
+                {gphotosUrl.trim()
+                  ? gphotosEnabled
+                    ? `자동 업로드 ON (${gphotosAlbum || 'BREWNOTE 추출 기록'})`
+                    : '일시 중지'
+                  : '미설정'}
+              </span>
+            </div>
+            <p className="text-sm text-[#8e8e98] mt-1 leading-relaxed">
+              추출 기록에서 사진을 찍거나 첨부해 저장할 때, 내 구글 계정의 <strong>지정한 구글 포토 앨범</strong>(없으면 자동 생성)으로 원본 화질 사진과 추출 메모를 자동 백업합니다.
+            </p>
+          </div>
+
+          {gphotosUrl.trim() && (
+            <button
+              type="button"
+              onClick={handleToggleGooglePhotosEnabled}
+              className={`px-3.5 py-1.5 text-xs font-bold shrink-0 ${
+                gphotosEnabled ? 'bn-btn-accent' : 'bn-pill'
+              }`}
+            >
+              {gphotosEnabled ? 'ON' : 'OFF'}
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div>
+            <label className="text-xs text-[#9a9aa6] font-semibold">저장할 구글 포토 앨범 이름</label>
+            <input
+              type="text"
+              value={gphotosAlbum}
+              onChange={(e) => setGphotosAlbum(e.target.value)}
+              placeholder="BREWNOTE 추출 기록"
+              className="bn-input w-full px-3 py-2 text-sm mt-1"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="text-xs text-[#9a9aa6] font-semibold">Google Apps Script 웹 앱 URL</label>
+            <input
+              type="url"
+              value={gphotosUrl}
+              onChange={(e) => setGphotosUrl(e.target.value)}
+              placeholder="https://script.google.com/macros/s/.../exec"
+              className="bn-input w-full px-3 py-2 text-sm font-mono mt-1"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <input
+              type="password"
+              value={gphotosSecret}
+              onChange={(e) => setGphotosSecret(e.target.value)}
+              placeholder="선택: 보안 키 (SECRET_KEY 사용 시)"
+              className="bn-input w-52 px-3 py-2 text-xs font-mono"
+            />
+            <button
+              type="button"
+              disabled={testingGphotos}
+              onClick={() => void handleSaveAndTestGooglePhotos()}
+              className="bn-btn-accent px-4 py-2 text-xs font-bold"
+            >
+              {testingGphotos ? '연결 · 앨범 확인 중...' : '연결 테스트 · 앨범 저장'}
+            </button>
+            {gphotosUrl.trim() && (
+              <button
+                type="button"
+                onClick={handleDisconnectGooglePhotos}
+                className="bn-btn-ghost px-3 py-2 text-xs text-[#e03e36]"
+              >
+                초기화
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setGphotosGuideOpen((v) => !v)}
+            className="bn-btn-ghost px-3 py-2 text-xs font-semibold"
+          >
+            {gphotosGuideOpen ? '▲ 연동 스크립트 접기' : '▼ 무료 구글 포토 연동 스크립트 · 설정 가이드'}
+          </button>
+        </div>
+
+        {gphotosMsg && (
+          <div
+            className="text-xs font-medium"
+            style={{ color: gphotosMsg.ok ? 'var(--bn-sage)' : 'var(--bn-warn)' }}
+          >
+            {gphotosMsg.text}
+          </div>
+        )}
+
+        {gphotosLastAt && (
+          <div className="text-xs text-[#8e8e98]">
+            마지막 사진 업로드: <strong className="text-[#d4d4dc] tabular">{formatSyncTime(gphotosLastAt)}</strong>
+          </div>
+        )}
+
+        {gphotosGuideOpen && (
+          <div className="bn-subcard p-3.5 space-y-3 text-xs text-[#b4b4be] leading-relaxed">
+            <div className="font-bold text-[#f5f5f3]">구글 포토 전용 앨범 자동 업로드 1회 연결 방법 (무료 · 로그인 만료 없음)</div>
+            <ol className="list-decimal pl-4 space-y-1">
+              <li>
+                <a
+                  href="https://script.google.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline text-[#f5f5f3]"
+                >
+                  Google Apps Script (script.google.com)
+                </a>
+                에서 <strong>새 프로젝트</strong>를 만듭니다.
+              </li>
+              <li>
+                좌측 <strong>프로젝트 설정(⚙)</strong>에서 <code>&quot;편집기에 appsscript.json 매니페스트 파일 표시&quot;</code>를 체크하고, Google Cloud 프로젝트(Photos Library API 사용 설정됨) 번호를 연결합니다.
+              </li>
+              <li>
+                아래 두 복사 버튼으로 <code>appsscript.json</code>과 <code>Code.gs</code>를 각각 붙여넣고 저장합니다.
+              </li>
+              <li>
+                우측 상단 <strong>배포 → 새 배포 → 유형: 웹 앱</strong> (실행 주체: <strong>나</strong>, 액세스 권한: <strong>모든 사용자</strong>)으로 배포한 뒤, 발급된 <code>https://script.google.com/macros/s/.../exec</code> 주소를 위 칸에 붙여넣고 <strong>연결 테스트 · 앨범 저장</strong>을 누르면 완료됩니다.
+              </li>
+            </ol>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => void handleCopyText(GOOGLE_APPS_SCRIPT_MANIFEST, 'appsscript.json')}
+                className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold"
+              >
+                <IconClipboard size={13} />
+                <span>appsscript.json 복사</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyText(GOOGLE_APPS_SCRIPT_CODE, 'Code.gs')}
+                className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold"
+              >
+                <IconClipboard size={13} />
+                <span>Code.gs 스크립트 복사</span>
+              </button>
+            </div>
           </div>
         )}
       </section>

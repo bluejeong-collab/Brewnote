@@ -28,10 +28,12 @@ import {
   computeDialInAdvice,
   computeDripSchedule,
   computeRecommendedTempC,
+  fmtTime,
   formatGrinderVal,
   getDefaultDoseForMode,
   getRecipeGrindSpec
 } from '../utils/brewCalc';
+import { isGooglePhotosReady, uploadPhotoToGooglePhotos } from '../utils/googlePhotos';
 import { normalizeHex } from '../utils/color';
 import { playChime, releaseScreenWakeLock, requestScreenWakeLock } from '../utils/audio';
 import {
@@ -123,8 +125,12 @@ interface BrewContextValue {
   setSensory: (key: keyof SensoryProfile, val: number) => void;
   toggleFlavorChip: (fl: string) => void;
   setSessionNotes: (notes: string) => void;
+  setSessionPhoto: (previewDataUrl: string | undefined, highResBase64?: string) => void;
   setSaveNextDialIn: (val: boolean) => void;
   saveBrewLog: () => void;
+  updateLog: (logId: string, patch: Partial<BrewLog>, highResBase64?: string) => void;
+  uploadLogPhotoToGoogle: (logId: string, highResBase64?: string) => Promise<boolean>;
+  uploadingPhotoLogId: string | null;
   deleteLog: (logId: string) => void;
 
   // Gear & CRUD
@@ -211,7 +217,7 @@ function getFilteredRecipesFor(s: AppState): Recipe[] {
   });
 }
 
-function applyRecipeMut(draft: AppState, recipe: Recipe): void {
+function applyRecipeMut(draft: AppState, recipe: Recipe, keepCurrentDose = false): void {
   const s = draft.session;
   const bean = getActiveBeanFor(draft);
   const m = recipe.category === 'espresso' ? draft.machines.find((x) => x.id === s.machineId) || draft.machines[0] : null;
@@ -222,16 +228,115 @@ function applyRecipeMut(draft: AppState, recipe: Recipe): void {
   s.bypassWaterMl = recipe.bypassWaterMl || 0;
   draft.prefs.lastRecipeByMode[recipe.category] = recipe.id;
   if (recipe.category === 'espresso') {
-    s.doseG = getDefaultDoseForMode(draft, 'espresso', recipe, m);
+    if (!keepCurrentDose || s.doseG <= 0) {
+      s.doseG = getDefaultDoseForMode(draft, 'espresso', recipe, m);
+    }
     s.actualYieldG = +(s.doseG * s.ratio).toFixed(1);
   } else {
-    s.doseG = getDefaultDoseForMode(draft, 'drip', recipe, null);
+    if (!keepCurrentDose || s.doseG <= 0) {
+      s.doseG = getDefaultDoseForMode(draft, 'drip', recipe, null);
+    }
   }
   s.elapsedSec = 0;
   s.preInfusionSec = 0;
   s.timerRunning = false;
   s.timerFinished = false;
   s.tasteFeedback = '';
+}
+
+function resetSessionToDefaultsMut(draft: AppState): void {
+  draft.brewStep = 1;
+  draft.prefs = {
+    dripDoseG: null,
+    machineDoseMap: {},
+    lastGrinderByMode: {},
+    lastRecipeByMode: {},
+    lastTempByMode: {},
+    lastRpmByMode: {}
+  };
+
+  const s = draft.session;
+  const defaultBean = draft.beans[0];
+  s.beanId = defaultBean ? defaultBean.id : '';
+  s.mode = 'drip';
+  s.isIced = false;
+  s.dripTier = 'all';
+  s.espTier = 'all';
+  s.dripperId = DRIPPERS[0]?.id || 'bluebottle';
+  s.pourMethod = 'kettle';
+
+  const defMachine = draft.machines.find((m) => m.isDefault) || draft.machines[0];
+  if (defMachine) {
+    s.machineId = defMachine.id;
+    s.popPressMedia = defMachine.mediaModes?.[0] || '분쇄 원두';
+  }
+
+  const defGrinder = draft.grinders.find((g) => g.isDefaultDrip) || draft.grinders[0];
+  if (defGrinder) {
+    s.grinderId = defGrinder.id;
+    s.grinderRpm = defGrinder.rpm || 900;
+  }
+
+  s.appliedDialIn = null;
+  s.liveAiRecipe = null;
+
+  if (draft.campingMode) {
+    syncSessionToActiveGearMut(draft);
+  }
+
+  const candidates = getFilteredRecipesFor(draft);
+  const defRec =
+    candidates[0] ||
+    draft.recipes.find((r) => r.category === s.mode && !r.hidden) ||
+    draft.recipes[0];
+
+  const activeBean = getActiveBeanFor(draft);
+  const activeG = draft.grinders.find((g) => g.id === s.grinderId) || draft.grinders[0];
+  const curMode = s.mode as BrewMode;
+  const activeM =
+    curMode === 'espresso'
+      ? draft.machines.find((m) => m.id === s.machineId) || draft.machines[0]
+      : null;
+
+  if (defRec) {
+    s.recipeId = defRec.id;
+    s.ratio = defRec.ratio;
+    s.bypassWaterMl = defRec.bypassWaterMl || 0;
+    s.doseG =
+      curMode === 'espresso'
+        ? activeM?.recommendedDoseG ?? defRec.doseG ?? 18
+        : defRec.doseG ?? 18;
+    s.tempC = computeRecommendedTempC(activeBean, curMode, defRec, activeM).tempC;
+    if (activeG) {
+      s.grinderValue = getRecipeGrindSpec(activeG, defRec, activeM, activeBean, s.doseG).start;
+    }
+  } else {
+    s.doseG = 18;
+    s.ratio = 15;
+    s.tempC = computeRecommendedTempC(activeBean, curMode, undefined, activeM).tempC;
+    s.bypassWaterMl = 0;
+  }
+
+  s.actualYieldG = +(s.doseG * s.ratio).toFixed(1);
+  s.tdsPercent = '';
+  s.showEyCalc = false;
+  s.elapsedSec = 0;
+  s.preInfusionSec = 0;
+  s.timerRunning = false;
+  s.timerFinished = false;
+  s.rating = 4;
+  s.tasteFeedback = '';
+  s.sensory = {
+    acidity: 3,
+    sweetness: 3,
+    body: 3,
+    bitterness: 2,
+    aftertaste: 3
+  };
+  s.flavors = [];
+  s.notes = '';
+  s.photoDataUrl = undefined;
+  s.saveNextDialIn = true;
 }
 
 function syncSessionToActiveGearMut(draft: AppState): void {
@@ -367,6 +472,8 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [modal, setModal] = useState<ActiveModal>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [mobileTimerOpen, setMobileTimerOpen] = useState(false);
+  const [uploadingPhotoLogId, setUploadingPhotoLogId] = useState<string | null>(null);
+  const sessionHighResPhotoRef = useRef<string | undefined>(undefined);
 
   const initialSyncCfg = getGistSyncConfig();
   const [gistConnected, setGistConnected] = useState<boolean>(() => Boolean(initialSyncCfg.token));
@@ -558,6 +665,51 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [scheduleAutoSync]
   );
 
+  const uploadLogPhotoToGoogle = useCallback(
+    async (logId: string, highResBase64?: string): Promise<boolean> => {
+      const target = stateRef.current.logs.find((l) => l.id === logId);
+      const imgSource = highResBase64 || target?.photoDataUrl;
+      if (!target || !imgSource) {
+        showToast('업로드할 사진이 없습니다');
+        return false;
+      }
+      setUploadingPhotoLogId(logId);
+      const unit = target.category === 'drip' ? 'ml' : 'g';
+      const desc = [
+        `[BREWNOTE 추출 기록] ${target.beanName} · ${target.recipeTitle}`,
+        `${target.equipmentName} · ${target.grinderName} ${target.grinderSetting}`,
+        `${target.doseG}g → ${target.yieldG}${unit} · ${target.tempC}°C · ${fmtTime(target.totalTimeSec)} · ★${target.rating}`,
+        target.notes || ''
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const res = await uploadPhotoToGooglePhotos({
+        imageBase64OrDataUrl: imgSource,
+        fileName: `brewnote_${target.brewedAt.slice(0, 10)}_${target.id}.jpg`,
+        description: desc
+      });
+      setUploadingPhotoLogId((cur) => (cur === logId ? null : cur));
+
+      if (res.ok) {
+        updateState((d) => {
+          const found = d.logs.find((l) => l.id === logId);
+          if (found) {
+            found.googlePhotoUploaded = true;
+            found.googlePhotoAlbum = res.albumTitle;
+            found.googlePhotoUrl = res.productUrl;
+            found.updatedAt = new Date().toISOString();
+          }
+        });
+        showToast(`구글 포토 "${res.albumTitle}" 앨범에 업로드 완료`);
+        return true;
+      }
+      showToast(`구글 포토 업로드 실패: ${res.error || '설정을 확인해 주세요'}`);
+      return false;
+    },
+    [showToast, updateState]
+  );
+
   // Timer interval + Wake Lock + Step Audio
   useEffect(() => {
     if (!state.session.timerRunning) {
@@ -721,21 +873,20 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
       updateState((d) => {
         d.session.beanId = beanId;
         d.session.appliedDialIn = null;
+        d.session.liveAiRecipe = null;
         const bean = d.beans.find((b) => b.id === beanId);
         if (!bean) return;
-        if (bean.nextDialIn) {
-          applyBeanDialInMut(d, bean);
-          msg = `${bean.name} · 이전 맛 피드백 세팅 적용됨`;
-        } else {
-          const rec = d.recipes.find((r) => r.id === d.session.recipeId) || d.recipes[0];
-          const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
-          const m = d.session.mode === 'espresso' ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0] : null;
-          const tempRec = computeRecommendedTempC(bean, d.session.mode, rec, m);
-          d.session.tempC = tempRec.tempC;
-          const spec = getRecipeGrindSpec(g, rec, m, bean, d.session.doseG);
-          d.session.grinderValue = spec.start;
-          msg = `${bean.name} · 권장 수온 ${tempRec.tempC}°C · 분쇄도 자동 적용`;
-        }
+        const rec = d.recipes.find((r) => r.id === d.session.recipeId) || d.recipes[0];
+        const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
+        const m =
+          d.session.mode === 'espresso'
+            ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0]
+            : null;
+        const tempRec = computeRecommendedTempC(bean, d.session.mode, rec, m);
+        d.session.tempC = tempRec.tempC;
+        const spec = getRecipeGrindSpec(g, rec, m, bean, d.session.doseG);
+        d.session.grinderValue = spec.start;
+        msg = `${bean.name} · 적정 물온도 ${tempRec.tempC}°C (${tempRec.reason}) · 분쇄도 자동 적용`;
       });
       if (msg) showToast(msg);
     },
@@ -833,10 +984,12 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         d.session.elapsedSec = 0;
         d.session.timerFinished = false;
         const candidates = getFilteredRecipesFor(d);
-        if (candidates.length > 0 && !candidates.some((r) => r.id === d.session.recipeId)) {
-          applyRecipeMut(d, candidates[0]);
+        const nextRec =
+          candidates.find((r) => r.id === d.session.recipeId) || candidates[0];
+        if (nextRec) {
+          applyRecipeMut(d, nextRec, true);
           const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
-          const spec = getRecipeGrindSpec(g, candidates[0], null, bean, d.session.doseG);
+          const spec = getRecipeGrindSpec(g, nextRec, null, bean, d.session.doseG);
           d.session.grinderValue = spec.start;
         }
       });
@@ -860,7 +1013,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         d.session.timerFinished = false;
         const candidates = getFilteredRecipesFor(d);
         if (candidates[0]) {
-          applyRecipeMut(d, candidates[0]);
+          applyRecipeMut(d, candidates[0], true);
           const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
           const spec = getRecipeGrindSpec(g, candidates[0], null, bean, d.session.doseG);
           d.session.grinderValue = spec.start;
@@ -875,7 +1028,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         d.session.dripTier = tier;
         const candidates = getFilteredRecipesFor(d);
         if (candidates.length > 0 && !candidates.some((r) => r.id === d.session.recipeId)) {
-          applyRecipeMut(d, candidates[0]);
+          applyRecipeMut(d, candidates[0], true);
           const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
           const spec = getRecipeGrindSpec(g, candidates[0], null, bean, d.session.doseG);
           d.session.grinderValue = spec.start;
@@ -890,7 +1043,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         d.session.espTier = tier;
         const candidates = getFilteredRecipesFor(d);
         if (candidates.length > 0 && !candidates.some((r) => r.id === d.session.recipeId)) {
-          applyRecipeMut(d, candidates[0]);
+          applyRecipeMut(d, candidates[0], true);
           const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
           const m = d.machines.find((x) => x.id === d.session.machineId) || d.machines[0];
           const spec = getRecipeGrindSpec(g, candidates[0], m, bean, d.session.doseG);
@@ -1016,7 +1169,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         d.session.liveAiRecipe = null;
         const rec = d.recipes.find((r) => r.id === d.session.recipeId) || d.recipes[0];
         if (rec) {
-          applyRecipeMut(d, rec);
+          applyRecipeMut(d, rec, true);
           const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
           const m = d.session.mode === 'espresso' ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0] : null;
           d.session.grinderValue = getRecipeGrindSpec(g, rec, m, bean, d.session.doseG).start;
@@ -1051,7 +1204,8 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const rec = d.recipes.find((r) => r.id === recipeId);
         if (!rec) return;
         d.session.appliedDialIn = null;
-        if (rec.category !== d.session.mode) {
+        const sameMode = rec.category === d.session.mode;
+        if (!sameMode) {
           d.session.mode = rec.category;
           const pool = getActiveGrindersFor(d).length ? getActiveGrindersFor(d) : d.grinders;
           const lastGId = d.prefs.lastGrinderByMode[rec.category];
@@ -1071,7 +1225,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
             d.session.dripperId = rec.brewer;
           }
         }
-        applyRecipeMut(d, rec);
+        applyRecipeMut(d, rec, sameMode);
         const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
         const m = rec.category === 'espresso' ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0] : null;
         const spec = getRecipeGrindSpec(g, rec, m, bean, d.session.doseG);
@@ -1232,21 +1386,14 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     finishBrew: () => {
       playChime(880, 0.18, state.soundOn);
+      lastBeepStepRef.current = -1;
+      sessionHighResPhotoRef.current = undefined;
+      setMobileTimerOpen(false);
       updateState((d) => {
-        d.session.timerRunning = false;
-        d.session.timerFinished = true;
-        if (d.session.elapsedSec === 0) {
-          const rec = getEffectiveRecipeFor(d);
-          const bean = getActiveBeanFor(d);
-          d.session.elapsedSec =
-            d.session.mode === 'espresso'
-              ? Math.round(((rec.targetMinSec || 26) + (rec.targetMaxSec || 30)) / 2)
-              : computeDripSchedule(rec, d.session.doseG * d.session.ratio, d.session.isIced, bean, d.session.doseG).totalSec;
-        }
-        if (d.session.mode === 'espresso') {
-          d.session.actualYieldG = +(d.session.doseG * d.session.ratio).toFixed(1);
-        }
+        resetSessionToDefaultsMut(d);
       });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      showToast('브루잉 추출 완료 · 선택한 옵션이 기본값으로 초기화되었습니다');
     },
 
     setTasteFeedback: (fb) =>
@@ -1262,10 +1409,19 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         else d.session.flavors.push(fl);
       }),
     setSessionNotes: (notes) => updateState((d) => { d.session.notes = notes; }),
+    setSessionPhoto: (previewDataUrl, highResBase64) => {
+      sessionHighResPhotoRef.current = previewDataUrl ? highResBase64 || previewDataUrl : undefined;
+      updateState((d) => {
+        d.session.photoDataUrl = previewDataUrl;
+      });
+    },
     setSaveNextDialIn: (val) => updateState((d) => { d.session.saveNextDialIn = val; }),
 
     saveBrewLog: () => {
       let msg = '';
+      let createdLog: BrewLog | null = null;
+      const pendingHighRes = sessionHighResPhotoRef.current;
+
       updateState((d) => {
         const s = d.session;
         const bean = d.beans.find((b) => b.id === s.beanId);
@@ -1280,9 +1436,18 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ? Number(s.actualYieldG || (s.doseG * s.ratio).toFixed(1))
             : Math.round(s.doseG * s.ratio);
 
+        const effectiveTimeSec =
+          s.elapsedSec > 0
+            ? s.elapsedSec
+            : s.mode === 'espresso'
+              ? Math.round(((rec.targetMinSec || 26) + (rec.targetMaxSec || 30)) / 2)
+              : computeDripSchedule(rec, s.doseG * s.ratio, s.isIced, bean, s.doseG).totalSec;
+
+        const nowIso = new Date().toISOString();
         const newLog: BrewLog = {
           id: 'log_' + Date.now(),
-          brewedAt: new Date().toISOString(),
+          brewedAt: nowIso,
+          updatedAt: nowIso,
           category: s.mode,
           beanId: bean ? bean.id : '',
           beanName: bean ? bean.name : '미지정 원두',
@@ -1295,7 +1460,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
           doseG: Number(s.doseG),
           yieldG,
           bypassWaterMl: s.mode === 'espresso' && rec.waterOrder !== 'none' ? rec.bypassWaterMl || s.bypassWaterMl : 0,
-          totalTimeSec: s.elapsedSec,
+          totalTimeSec: effectiveTimeSec,
           preInfusionSec: s.preInfusionSec,
           tempC: s.tempC,
           rating: s.rating,
@@ -1303,14 +1468,17 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
           suggestedAction: advice ? advice.primary : '',
           sensory: { ...s.sensory },
           flavors: [...s.flavors],
-          notes: s.notes.trim()
+          notes: s.notes.trim(),
+          photoDataUrl: s.photoDataUrl
         };
 
         d.logs.unshift(newLog);
+        createdLog = structuredClone(newLog);
 
-        let appliedFeedback = false;
+        let savedFeedback = false;
+        const usedDose = Number(s.doseG);
         if (bean) {
-          bean.remainingGrams = Math.max(0, +(bean.remainingGrams - Number(s.doseG)).toFixed(1));
+          bean.remainingGrams = Math.max(0, +(bean.remainingGrams - usedDose).toFixed(1));
           if (advice && s.saveNextDialIn) {
             bean.nextDialInNote = `${advice.feedbackLabel}: ${advice.changes.join(' · ')}`;
             bean.nextDialIn = {
@@ -1323,34 +1491,106 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
               grinderValue: advice.nextGrinderVal,
               tempC: advice.nextTempC,
               ratio: advice.nextRatio,
-              doseG: Number(s.doseG),
+              doseG: usedDose,
               bypassWaterMl: rec.bypassWaterMl || s.bypassWaterMl,
               feedbackId: s.tasteFeedback || 'balanced',
               feedbackLabel: advice.feedbackLabel,
               changes: advice.changes
             };
-            applyBeanDialInMut(d, bean);
-            appliedFeedback = true;
+            savedFeedback = true;
           }
         }
 
-        s.notes = '';
-        s.flavors = [];
-        s.tasteFeedback = '';
-        s.elapsedSec = 0;
-        s.preInfusionSec = 0;
-        s.timerRunning = false;
-        s.timerFinished = false;
-        lastBeepStepRef.current = -1;
+        // 모든 선택 옵션을 Default값으로 초기화하고 기록 탭으로 이동
+        resetSessionToDefaultsMut(d);
+        d.tab = 'logs';
 
-        msg = appliedFeedback
-          ? `기록 저장 완료 · 다음 추출 세팅(${advice?.changes[0] || ''})에 자동 반영됨`
+        msg = savedFeedback
+          ? `추출 기록 저장 완료 · 원두 추천 세팅 저장 및 기본값 초기화`
           : bean
-            ? `추출 기록 저장 완료 · ${bean.name} ${s.doseG}g 차감됨`
+            ? `추출 기록 저장 완료 · ${bean.name} ${usedDose}g 차감됨`
             : '추출 기록이 저장되었습니다';
       });
+
+      lastBeepStepRef.current = -1;
+      sessionHighResPhotoRef.current = undefined;
+      setMobileTimerOpen(false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       if (msg) showToast(msg);
+
+      // 사진이 첨부되어 있고 구글 포토 자동 업로드가 활성화된 경우 백그라운드 업로드 실행
+      const logToUpload = createdLog as BrewLog | null;
+      if (logToUpload && logToUpload.photoDataUrl && isGooglePhotosReady()) {
+        const imgPayload = pendingHighRes || logToUpload.photoDataUrl;
+        void uploadLogPhotoToGoogle(logToUpload.id, imgPayload);
+      }
     },
+
+    updateLog: (logId, patch, highResBase64) => {
+      let updatedSnapshot: BrewLog | null = null;
+      let photoChanged = false;
+
+      updateState((d) => {
+        const idx = d.logs.findIndex((l) => l.id === logId);
+        if (idx === -1) return;
+        const prev = d.logs[idx];
+
+        const nextBeanId = patch.beanId !== undefined ? patch.beanId : prev.beanId;
+        const nextDose = patch.doseG !== undefined ? Math.max(1, Number(patch.doseG) || prev.doseG) : prev.doseG;
+
+        // 원두 종류 또는 사용 원두량(doseG)이 수정된 경우 잔여 원두량도 정확히 재계산
+        if (prev.beanId !== nextBeanId || prev.doseG !== nextDose) {
+          if (prev.beanId) {
+            const oldBean = d.beans.find((b) => b.id === prev.beanId);
+            if (oldBean) {
+              const cap = Math.max(oldBean.totalGrams, oldBean.remainingGrams);
+              oldBean.remainingGrams = Math.min(cap, +(oldBean.remainingGrams + prev.doseG).toFixed(1));
+            }
+          }
+          if (nextBeanId) {
+            const newBean = d.beans.find((b) => b.id === nextBeanId);
+            if (newBean) {
+              newBean.remainingGrams = Math.max(0, +(newBean.remainingGrams - nextDose).toFixed(1));
+            }
+          }
+        }
+
+        photoChanged = Boolean(patch.photoDataUrl && patch.photoDataUrl !== prev.photoDataUrl);
+        const nextLog: BrewLog = {
+          ...prev,
+          ...patch,
+          doseG: nextDose,
+          updatedAt: new Date().toISOString(),
+          ...(patch.photoDataUrl === undefined && 'photoDataUrl' in patch
+            ? {
+                googlePhotoUploaded: false,
+                googlePhotoAlbum: undefined,
+                googlePhotoUrl: undefined
+              }
+            : photoChanged
+              ? {
+                  googlePhotoUploaded: false,
+                  googlePhotoAlbum: undefined,
+                  googlePhotoUrl: undefined
+                }
+              : {})
+        };
+        d.logs[idx] = nextLog;
+        updatedSnapshot = structuredClone(nextLog);
+      });
+
+      setModal(null);
+      showToast('추출 기록이 수정되었습니다');
+
+      const snap = updatedSnapshot as BrewLog | null;
+      if (photoChanged && snap && snap.photoDataUrl && isGooglePhotosReady()) {
+        const payload = highResBase64 || snap.photoDataUrl;
+        void uploadLogPhotoToGoogle(snap.id, payload);
+      }
+    },
+
+    uploadLogPhotoToGoogle,
+    uploadingPhotoLogId,
 
     deleteLog: (logId) => {
       updateState((d) => {

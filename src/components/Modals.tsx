@@ -1,13 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useBrew } from '../context/BrewContext';
 import { DRIPPERS, POUR_METHODS } from '../data/equipment';
-import { ACCENT_PRESETS, CURATED_PALETTE_SWATCHES } from '../data/defaults';
+import { ACCENT_PRESETS, CURATED_PALETTE_SWATCHES, FLAVOR_CHIPS } from '../data/defaults';
 import { POUR_TECHNIQUES } from '../data/techniques';
+import { fmtTime } from '../utils/brewCalc';
 import { parseBeanFromTextAndUrl, tryFetchBeanMetadata } from '../utils/beanParser';
 import { analyzeBeanImagesWithGemini, getSavedGeminiApiKey } from '../utils/geminiVision';
+import { isGooglePhotosReady, prepareLogPhoto } from '../utils/googlePhotos';
 import { computeCustomAccentTokens, normalizeHex } from '../utils/color';
 import { IconCamera, IconClipboard, IconImage, IconLink, IconSettings, IconSparkles, IconTent } from './Icons';
-import type { BrewMode, DripTierId, EspTierId } from '../types';
+import type { BrewMode, DripTierId, EspTierId, SensoryProfile } from '../types';
 
 const ModalShell: React.FC<{
   title: React.ReactNode;
@@ -1486,6 +1488,460 @@ const PourGuideModal: React.FC<{ recipeId: string }> = ({ recipeId }) => {
   );
 };
 
+const EDIT_FEEDBACK_OPTIONS: Array<{ id: string; label: string }> = [
+  { id: 'under', label: '시고 밍밍함' },
+  { id: 'over', label: '쓰고 떫음' },
+  { id: 'weak', label: '연함' },
+  { id: 'strong', label: '진함' },
+  { id: 'channeling', label: '시면서 씀' },
+  { id: 'balanced', label: '밸런스 우수' }
+];
+
+const EDIT_SENSORY_ITEMS: Array<{ key: keyof SensoryProfile; label: string }> = [
+  { key: 'acidity', label: '산미' },
+  { key: 'sweetness', label: '단맛' },
+  { key: 'body', label: '바디' },
+  { key: 'bitterness', label: '쓴맛' },
+  { key: 'aftertaste', label: '여운' }
+];
+
+const EditLogModal: React.FC<{ logId: string }> = ({ logId }) => {
+  const { state, closeModal, updateLog, showToast } = useBrew();
+  const log = state.logs.find((l) => l.id === logId);
+
+  const [category, setCategory] = useState<BrewMode>(log?.category || 'drip');
+  const [beanId, setBeanId] = useState<string>(() => {
+    if (!log) return '';
+    return state.beans.some((b) => b.id === log.beanId) ? log.beanId : '__custom__';
+  });
+  const [beanName, setBeanName] = useState<string>(log?.beanName || '');
+  const [recipeTitle, setRecipeTitle] = useState<string>(log?.recipeTitle || '');
+  const [equipmentName, setEquipmentName] = useState<string>(log?.equipmentName || '');
+  const [grinderName, setGrinderName] = useState<string>(log?.grinderName || '');
+  const [grinderSetting, setGrinderSetting] = useState<string>(log?.grinderSetting || '');
+  const [doseG, setDoseG] = useState<string>(String(log?.doseG ?? 18));
+  const [yieldG, setYieldG] = useState<string>(String(log?.yieldG ?? 270));
+  const [bypassWaterMl, setBypassWaterMl] = useState<string>(String(log?.bypassWaterMl ?? 0));
+  const [tempC, setTempC] = useState<string>(String(log?.tempC ?? 92));
+  const [totalTimeSec, setTotalTimeSec] = useState<string>(String(log?.totalTimeSec ?? 160));
+  const [preInfusionSec, setPreInfusionSec] = useState<string>(String(log?.preInfusionSec ?? 0));
+  const [rating, setRating] = useState<number>(log?.rating ?? 4);
+  const [tasteFeedback, setTasteFeedback] = useState<string>(log?.tasteFeedback || 'balanced');
+  const [sensory, setSensory] = useState<SensoryProfile>(
+    log?.sensory ? { ...log.sensory } : { acidity: 3, sweetness: 3, body: 3, bitterness: 2, aftertaste: 3 }
+  );
+  const [flavors, setFlavors] = useState<string[]>(log?.flavors ? [...log.flavors] : []);
+  const [notes, setNotes] = useState<string>(log?.notes || '');
+  const [suggestedAction, setSuggestedAction] = useState<string>(log?.suggestedAction || '');
+  const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(log?.photoDataUrl);
+  const [pendingHighRes, setPendingHighRes] = useState<string | undefined>(undefined);
+  const [photoLoading, setPhotoLoading] = useState(false);
+
+  const cameraRef = useRef<HTMLInputElement | null>(null);
+  const galleryRef = useRef<HTMLInputElement | null>(null);
+
+  if (!log) return null;
+
+  const allFlavorOptions = Array.from(new Set([...FLAVOR_CHIPS, ...flavors]));
+
+  const handleBeanSelectChange = (val: string) => {
+    setBeanId(val);
+    if (val !== '__custom__') {
+      const found = state.beans.find((b) => b.id === val);
+      if (found) setBeanName(found.name);
+    }
+  };
+
+  const toggleFlavor = (fl: string) => {
+    setFlavors((prev) => (prev.includes(fl) ? prev.filter((x) => x !== fl) : [...prev, fl]));
+  };
+
+  const handlePhotoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoLoading(true);
+    try {
+      const prepared = await prepareLogPhoto(file);
+      setPhotoDataUrl(prepared.previewDataUrl);
+      setPendingHighRes(prepared.uploadBase64);
+      showToast(
+        isGooglePhotosReady()
+          ? '새 사진이 준비되었습니다 · 저장 시 구글 포토 앨범에도 자동 업로드됩니다'
+          : '사진이 변경되었습니다'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '사진을 처리하지 못했습니다');
+    } finally {
+      setPhotoLoading(false);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const resolvedBeanId = beanId === '__custom__' ? '' : beanId;
+    const resolvedBeanName =
+      beanId !== '__custom__'
+        ? state.beans.find((b) => b.id === beanId)?.name || beanName.trim() || '미지정 원두'
+        : beanName.trim() || '미지정 원두';
+
+    updateLog(
+      log.id,
+      {
+        category,
+        beanId: resolvedBeanId,
+        beanName: resolvedBeanName,
+        recipeTitle: recipeTitle.trim() || log.recipeTitle,
+        equipmentName: equipmentName.trim() || log.equipmentName,
+        grinderName: grinderName.trim() || log.grinderName,
+        grinderSetting: grinderSetting.trim() || log.grinderSetting,
+        doseG: Math.max(1, Number(doseG) || log.doseG),
+        yieldG: Math.max(1, Number(yieldG) || log.yieldG),
+        bypassWaterMl: category === 'espresso' ? Math.max(0, Number(bypassWaterMl) || 0) : 0,
+        tempC: Math.max(70, Math.min(100, Math.round(Number(tempC) || log.tempC))),
+        totalTimeSec: Math.max(0, Math.round(Number(totalTimeSec) || 0)),
+        preInfusionSec: category === 'espresso' ? Math.max(0, Math.round(Number(preInfusionSec) || 0)) : 0,
+        rating,
+        tasteFeedback: tasteFeedback || 'balanced',
+        sensory: { ...sensory },
+        flavors,
+        notes: notes.trim(),
+        suggestedAction: suggestedAction.trim(),
+        photoDataUrl
+      },
+      pendingHighRes
+    );
+  };
+
+  return (
+    <ModalShell
+      title="추출 기록 수정"
+      subtitle="원두·추출 수치·분쇄 눈금·맛 평가·메모 및 사진을 자유롭게 수정할 수 있습니다."
+      onClose={closeModal}
+    >
+      <form onSubmit={handleSubmit} className="space-y-3">
+        {/* Category & Rating */}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5">
+            {(['drip', 'espresso'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setCategory(m)}
+                className={`bn-pill px-3 py-1.5 text-xs font-bold ${category === m ? 'active' : ''}`}
+              >
+                {m === 'drip' ? '핸드드립' : '에스프레소'}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-1">
+            {[1, 2, 3, 4, 5].map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setRating(st)}
+                className="text-xl leading-none px-0.5 cursor-pointer"
+                style={{ color: st <= rating ? 'var(--bn-accent)' : '#3a3a44' }}
+              >
+                ★
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Bean & Recipe */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">원두 선택</label>
+            <select
+              value={beanId}
+              onChange={(e) => handleBeanSelectChange(e.target.value)}
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+            >
+              {state.beans.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+              <option value="__custom__">직접 입력</option>
+            </select>
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">레시피명</label>
+            <input
+              type="text"
+              value={recipeTitle}
+              onChange={(e) => setRecipeTitle(e.target.value)}
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+            />
+          </div>
+        </div>
+
+        {beanId === '__custom__' && (
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">원두명 직접 입력</label>
+            <input
+              type="text"
+              value={beanName}
+              onChange={(e) => setBeanName(e.target.value)}
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+            />
+          </div>
+        )}
+
+        {/* Equipment & Grinder */}
+        <div className="grid grid-cols-3 gap-2">
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">추출 장비</label>
+            <input
+              type="text"
+              value={equipmentName}
+              onChange={(e) => setEquipmentName(e.target.value)}
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">그라인더</label>
+            <input
+              type="text"
+              value={grinderName}
+              onChange={(e) => setGrinderName(e.target.value)}
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">분쇄 눈금</label>
+            <input
+              type="text"
+              value={grinderSetting}
+              onChange={(e) => setGrinderSetting(e.target.value)}
+              placeholder="예: 8.0 다이얼"
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+            />
+          </div>
+        </div>
+
+        {/* Numeric Extraction Metrics */}
+        <div className="grid grid-cols-4 gap-2">
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">원두량(g)</label>
+            <input
+              type="number"
+              step="0.5"
+              value={doseG}
+              onChange={(e) => setDoseG(e.target.value)}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1 tabular"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">
+              추출량({category === 'drip' ? 'ml' : 'g'})
+            </label>
+            <input
+              type="number"
+              step="0.5"
+              value={yieldG}
+              onChange={(e) => setYieldG(e.target.value)}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1 tabular"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">물 온도(°C)</label>
+            <input
+              type="number"
+              value={tempC}
+              onChange={(e) => setTempC(e.target.value)}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1 tabular"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">
+              시간(초 · {fmtTime(Number(totalTimeSec) || 0)})
+            </label>
+            <input
+              type="number"
+              value={totalTimeSec}
+              onChange={(e) => setTotalTimeSec(e.target.value)}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1 tabular"
+            />
+          </div>
+        </div>
+
+        {category === 'espresso' && (
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-[11px] text-[#8e8e98]">가수 / 우유량 (ml)</label>
+              <input
+                type="number"
+                value={bypassWaterMl}
+                onChange={(e) => setBypassWaterMl(e.target.value)}
+                className="bn-input w-full px-2 py-1.5 text-xs mt-1 tabular"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] text-[#8e8e98]">프리인퓨전 (초)</label>
+              <input
+                type="number"
+                value={preInfusionSec}
+                onChange={(e) => setPreInfusionSec(e.target.value)}
+                className="bn-input w-full px-2 py-1.5 text-xs mt-1 tabular"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Taste Feedback */}
+        <div className="space-y-1.5">
+          <label className="text-[11px] text-[#8e8e98]">맛 피드백</label>
+          <div className="grid grid-cols-3 gap-1.5">
+            {EDIT_FEEDBACK_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setTasteFeedback(opt.id)}
+                className={`bn-pill px-2.5 py-1.5 text-xs ${tasteFeedback === opt.id ? 'active' : ''}`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 5 Sensory Sliders */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 pt-1">
+          {EDIT_SENSORY_ITEMS.map((item) => (
+            <div key={item.key} className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[#b0b0ba]">{item.label}</span>
+                <span className="font-bold tabular text-[#f5f5f3]">{sensory[item.key]} / 5</span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={5}
+                step={1}
+                value={sensory[item.key]}
+                onChange={(e) =>
+                  setSensory((prev) => ({ ...prev, [item.key]: Number(e.target.value) }))
+                }
+                className="bn-range"
+              />
+            </div>
+          ))}
+        </div>
+
+        {/* Flavor Chips */}
+        <div className="space-y-1.5">
+          <label className="text-[11px] text-[#8e8e98]">느껴진 향미</label>
+          <div className="flex flex-wrap gap-1.5">
+            {allFlavorOptions.map((fl) => (
+              <button
+                key={fl}
+                type="button"
+                onClick={() => toggleFlavor(fl)}
+                className={`bn-pill px-2.5 py-1 text-xs ${flavors.includes(fl) ? 'active' : ''}`}
+              >
+                #{fl}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Photo Attachment / Replace */}
+        <div className="bn-subcard p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[#d6d6de] inline-flex items-center gap-1.5">
+              <IconCamera size={13} />
+              <span>추출 사진</span>
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={photoLoading}
+                onClick={() => cameraRef.current?.click()}
+                className="bn-btn-ghost px-2.5 py-1 text-xs"
+              >
+                촬영
+              </button>
+              <button
+                type="button"
+                disabled={photoLoading}
+                onClick={() => galleryRef.current?.click()}
+                className="bn-btn-ghost px-2.5 py-1 text-xs"
+              >
+                갤러리
+              </button>
+              {photoDataUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhotoDataUrl(undefined);
+                    setPendingHighRes(undefined);
+                  }}
+                  className="bn-btn-ghost px-2 py-1 text-xs text-[#e03e36]"
+                >
+                  삭제
+                </button>
+              )}
+            </div>
+          </div>
+          <input
+            ref={cameraRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={handlePhotoFile}
+            className="hidden"
+          />
+          <input
+            ref={galleryRef}
+            type="file"
+            accept="image/*"
+            onChange={handlePhotoFile}
+            className="hidden"
+          />
+          {photoDataUrl && (
+            <img
+              src={photoDataUrl}
+              alt="기록 사진"
+              className="w-full max-h-44 object-cover rounded border border-white/[0.1]"
+            />
+          )}
+        </div>
+
+        {/* Notes & Dial-in Action */}
+        <div>
+          <label className="text-[11px] text-[#8e8e98]">테이스팅 메모</label>
+          <textarea
+            rows={2}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            className="bn-input w-full px-2.5 py-1.5 text-xs mt-1 resize-none"
+          />
+        </div>
+        <div>
+          <label className="text-[11px] text-[#8e8e98]">다이얼링 인 처방 메모 (선택)</label>
+          <input
+            type="text"
+            value={suggestedAction}
+            onChange={(e) => setSuggestedAction(e.target.value)}
+            className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+          />
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-white/[0.06]">
+          <button type="button" onClick={closeModal} className="bn-btn-ghost px-3.5 py-2 text-xs">
+            취소
+          </button>
+          <button type="submit" className="bn-btn-accent px-4 py-2 text-xs font-bold">
+            수정 내용 저장
+          </button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+};
+
 export const Modals: React.FC = () => {
   const { modal } = useBrew();
   if (!modal) return null;
@@ -1513,6 +1969,8 @@ export const Modals: React.FC = () => {
       return <ColorPaletteModal />;
     case 'pourGuide':
       return <PourGuideModal recipeId={modal.recipeId} />;
+    case 'editLog':
+      return <EditLogModal logId={modal.logId} />;
     default:
       return null;
   }

@@ -1,0 +1,401 @@
+const GPHOTOS_STORAGE_KEY = 'brewnote_google_photos_v1';
+
+export interface GooglePhotosConfig {
+  enabled: boolean;
+  webAppUrl: string;
+  albumTitle: string;
+  secretKey: string;
+  lastUploadAt: string;
+}
+
+const DEFAULT_ALBUM_TITLE = 'BREWNOTE 추출 기록';
+
+export function getGooglePhotosConfig(): GooglePhotosConfig {
+  try {
+    const raw = localStorage.getItem(GPHOTOS_STORAGE_KEY);
+    if (!raw) {
+      return {
+        enabled: true,
+        webAppUrl: '',
+        albumTitle: DEFAULT_ALBUM_TITLE,
+        secretKey: '',
+        lastUploadAt: ''
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<GooglePhotosConfig>;
+    return {
+      enabled: parsed.enabled !== false,
+      webAppUrl: (parsed.webAppUrl || '').trim(),
+      albumTitle: (parsed.albumTitle || DEFAULT_ALBUM_TITLE).trim() || DEFAULT_ALBUM_TITLE,
+      secretKey: (parsed.secretKey || '').trim(),
+      lastUploadAt: (parsed.lastUploadAt || '').trim()
+    };
+  } catch {
+    return {
+      enabled: true,
+      webAppUrl: '',
+      albumTitle: DEFAULT_ALBUM_TITLE,
+      secretKey: '',
+      lastUploadAt: ''
+    };
+  }
+}
+
+export function saveGooglePhotosConfig(partial: Partial<GooglePhotosConfig>): GooglePhotosConfig {
+  const cur = getGooglePhotosConfig();
+  const next: GooglePhotosConfig = {
+    enabled: partial.enabled !== undefined ? Boolean(partial.enabled) : cur.enabled,
+    webAppUrl: partial.webAppUrl !== undefined ? partial.webAppUrl.trim() : cur.webAppUrl,
+    albumTitle:
+      partial.albumTitle !== undefined
+        ? partial.albumTitle.trim() || DEFAULT_ALBUM_TITLE
+        : cur.albumTitle,
+    secretKey: partial.secretKey !== undefined ? partial.secretKey.trim() : cur.secretKey,
+    lastUploadAt: partial.lastUploadAt !== undefined ? partial.lastUploadAt.trim() : cur.lastUploadAt
+  };
+  try {
+    localStorage.setItem(GPHOTOS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return next;
+}
+
+export function clearGooglePhotosConfig(): void {
+  try {
+    localStorage.removeItem(GPHOTOS_STORAGE_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
+export function isGooglePhotosReady(): boolean {
+  const cfg = getGooglePhotosConfig();
+  return Boolean(cfg.enabled && cfg.webAppUrl);
+}
+
+export function extractBase64FromDataUrl(dataUrlOrBase64: string): string {
+  const clean = (dataUrlOrBase64 || '').trim();
+  const commaIdx = clean.indexOf(',');
+  return commaIdx >= 0 ? clean.slice(commaIdx + 1) : clean;
+}
+
+function resizeImageElement(img: HTMLImageElement, maxDim: number, quality: number): string {
+  let { width, height } = img;
+  if (width > maxDim || height > maxDim) {
+    if (width >= height) {
+      height = Math.round((height * maxDim) / width);
+      width = maxDim;
+    } else {
+      width = Math.round((width * maxDim) / height);
+      height = maxDim;
+    }
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, width);
+  canvas.height = Math.max(1, height);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('이미지 변환 컨텍스트를 생성하지 못했습니다.');
+  }
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', quality);
+}
+
+/**
+ * 추출 기록용 사진 처리:
+ * - previewDataUrl: 앱 내 기록 탭 즉시 표시 및 백업/동기화용 경량 이미지 (최대 520px)
+ * - uploadBase64: 구글 포토 앨범 백업용 고화질 JPEG Base64 (최대 1800px)
+ */
+export async function prepareLogPhoto(
+  file: File
+): Promise<{ previewDataUrl: string; uploadBase64: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('사진 파일을 읽지 못했습니다.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('지원하지 않는 이미지 형식입니다.'));
+      img.onload = () => {
+        try {
+          const previewDataUrl = resizeImageElement(img, 520, 0.74);
+          const highResDataUrl = resizeImageElement(img, 1800, 0.86);
+          resolve({
+            previewDataUrl,
+            uploadBase64: extractBase64FromDataUrl(highResDataUrl)
+          });
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error('이미지 변환에 실패했습니다.'));
+        }
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function postToAppsScript(
+  webAppUrl: string,
+  payload: Record<string, unknown>,
+  timeoutMs = 35000
+): Promise<Record<string, unknown>> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    // text/plain Simple Request를 사용하여 브라우저 CORS Preflight 차단 없이 Apps Script 웹앱과 통신
+    const resp = await fetch(webAppUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8'
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal
+    });
+    if (!resp.ok) {
+      throw new Error(`웹 앱 응답 오류 (HTTP ${resp.status})`);
+    }
+    const text = await resp.text();
+    try {
+      return JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      throw new Error('웹 앱 응답이 JSON 형식이 아닙니다. 배포 권한을 "모든 사용자(Anyone)"로 설정했는지 확인해 주세요.');
+    }
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function testGooglePhotosConnection(
+  override?: Partial<GooglePhotosConfig>
+): Promise<{ ok: boolean; albumTitle?: string; albumId?: string; message: string }> {
+  const cfg = { ...getGooglePhotosConfig(), ...(override || {}) };
+  const url = cfg.webAppUrl.trim();
+  if (!url) {
+    return { ok: false, message: 'Google Apps Script 웹 앱 URL(https://script.google.com/macros/s/.../exec)을 입력해 주세요.' };
+  }
+  try {
+    const res = await postToAppsScript(
+      url,
+      {
+        action: 'ping',
+        secretKey: cfg.secretKey.trim(),
+        albumTitle: cfg.albumTitle.trim() || DEFAULT_ALBUM_TITLE
+      },
+      20000
+    );
+    if (res.ok) {
+      const albumTitle = String(res.albumTitle || cfg.albumTitle || DEFAULT_ALBUM_TITLE);
+      const albumId = String(res.albumId || '');
+      return {
+        ok: true,
+        albumTitle,
+        albumId,
+        message: `✓ 연결 성공 · 구글 포토 "${albumTitle}" 앨범 자동 업로드가 준비되었습니다.`
+      };
+    }
+    return {
+      ok: false,
+      message: `✕ ${String(res.error || '구글 포토 앨범 확인에 실패했습니다.')}`
+    };
+  } catch (e) {
+    const isAbort = e instanceof DOMException && e.name === 'AbortError';
+    return {
+      ok: false,
+      message: `✕ ${isAbort ? '연결 시간이 초과되었습니다 (20초).' : e instanceof Error ? e.message : '네트워크 오류'}`
+    };
+  }
+}
+
+export async function uploadPhotoToGooglePhotos(params: {
+  imageBase64OrDataUrl: string;
+  fileName: string;
+  description: string;
+  albumTitle?: string;
+}): Promise<{ ok: boolean; albumTitle?: string; productUrl?: string; error?: string }> {
+  const cfg = getGooglePhotosConfig();
+  if (!cfg.webAppUrl) {
+    return { ok: false, error: '설정 탭에서 구글 포토 웹 앱 URL을 먼저 연결해 주세요.' };
+  }
+  const base64 = extractBase64FromDataUrl(params.imageBase64OrDataUrl);
+  if (!base64) {
+    return { ok: false, error: '업로드할 사진 데이터가 없습니다.' };
+  }
+  const targetAlbum = (params.albumTitle || cfg.albumTitle || DEFAULT_ALBUM_TITLE).trim();
+
+  try {
+    const res = await postToAppsScript(cfg.webAppUrl, {
+      action: 'upload',
+      secretKey: cfg.secretKey,
+      albumTitle: targetAlbum,
+      fileName: params.fileName,
+      mimeType: 'image/jpeg',
+      imageBase64: base64,
+      description: params.description
+    });
+
+    if (res.ok) {
+      const now = new Date().toISOString();
+      saveGooglePhotosConfig({ lastUploadAt: now });
+      return {
+        ok: true,
+        albumTitle: String(res.albumTitle || targetAlbum),
+        productUrl: res.productUrl ? String(res.productUrl) : undefined
+      };
+    }
+    return {
+      ok: false,
+      error: String(res.error || '구글 포토 업로드 실패')
+    };
+  } catch (e) {
+    const isAbort = e instanceof DOMException && e.name === 'AbortError';
+    return {
+      ok: false,
+      error: isAbort ? '구글 포토 업로드 시간 초과 (35초)' : e instanceof Error ? e.message : '네트워크 오류'
+    };
+  }
+}
+
+export const GOOGLE_APPS_SCRIPT_MANIFEST = `{
+  "timeZone": "Asia/Seoul",
+  "dependencies": {},
+  "webapp": {
+    "executeAs": "USER_DEPLOYING",
+    "access": "ANYONE_ANONYMOUS"
+  },
+  "exceptionLogging": "STACKDRIVER",
+  "runtimeVersion": "V8",
+  "oauthScopes": [
+    "https://www.googleapis.com/auth/photoslibrary.appendonly",
+    "https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata",
+    "https://www.googleapis.com/auth/script.external_request"
+  ]
+}`;
+
+export const GOOGLE_APPS_SCRIPT_CODE = `// BREWNOTE → Google Photos 특정 앨범 자동 업로드 브릿지 (Code.gs)
+// 선택사항: 보안 키를 사용하려면 아래 SECRET_KEY에 원하는 문자열을 적고 앱 설정에도 똑같이 입력하세요.
+const SECRET_KEY = '';
+
+function jsonOut(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function ensureAlbumId(albumTitle, token) {
+  const title = (albumTitle || 'BREWNOTE 추출 기록').trim();
+  const props = PropertiesService.getScriptProperties();
+  const cacheKey = 'ALBUM_ID_' + title;
+  const cached = props.getProperty(cacheKey);
+  if (cached) return cached;
+
+  // 1. 이 앱이 생성한 기존 앨범 목록 조회
+  const listResp = UrlFetchApp.fetch('https://photoslibrary.googleapis.com/v1/albums?pageSize=50', {
+    method: 'get',
+    headers: { Authorization: 'Bearer ' + token },
+    muteHttpExceptions: true
+  });
+  if (listResp.getResponseCode() === 200) {
+    const listData = JSON.parse(listResp.getContentText() || '{}');
+    const albums = listData.albums || [];
+    for (let i = 0; i < albums.length; i++) {
+      if (albums[i].title === title && albums[i].id) {
+        props.setProperty(cacheKey, albums[i].id);
+        return albums[i].id;
+      }
+    }
+  }
+
+  // 2. 없으면 새 전용 앨범 자동 생성
+  const createResp = UrlFetchApp.fetch('https://photoslibrary.googleapis.com/v1/albums', {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + token },
+    payload: JSON.stringify({ album: { title: title } }),
+    muteHttpExceptions: true
+  });
+  if (createResp.getResponseCode() !== 200) {
+    throw new Error('앨범 생성 실패 (' + createResp.getResponseCode() + '): ' + createResp.getContentText());
+  }
+  const created = JSON.parse(createResp.getContentText());
+  props.setProperty(cacheKey, created.id);
+  return created.id;
+}
+
+function doPost(e) {
+  try {
+    const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    if (SECRET_KEY && body.secretKey !== SECRET_KEY) {
+      return jsonOut({ ok: false, error: '보안 키(Secret Key)가 일치하지 않습니다.' });
+    }
+
+    const token = ScriptApp.getOAuthToken();
+    const albumTitle = (body.albumTitle || 'BREWNOTE 추출 기록').trim();
+
+    if (body.action === 'ping') {
+      const albumId = ensureAlbumId(albumTitle, token);
+      return jsonOut({ ok: true, albumTitle: albumTitle, albumId: albumId });
+    }
+
+    if (body.action === 'upload') {
+      const albumId = ensureAlbumId(albumTitle, token);
+      const bytes = Utilities.base64Decode(body.imageBase64);
+      const mimeType = body.mimeType || 'image/jpeg';
+      const fileName = body.fileName || ('brewnote_' + Date.now() + '.jpg');
+      const blob = Utilities.newBlob(bytes, mimeType, fileName);
+
+      // Step 1: Raw 바이트 업로드 -> uploadToken 획득
+      const upResp = UrlFetchApp.fetch('https://photoslibrary.googleapis.com/v1/uploads', {
+        method: 'post',
+        contentType: 'application/octet-stream',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'X-Goog-Upload-Content-Type': mimeType,
+          'X-Goog-Upload-Protocol': 'raw'
+        },
+        payload: blob.getBytes(),
+        muteHttpExceptions: true
+      });
+      if (upResp.getResponseCode() !== 200) {
+        return jsonOut({ ok: false, error: '바이트 업로드 실패: ' + upResp.getContentText() });
+      }
+      const uploadToken = upResp.getContentText().trim();
+
+      // Step 2: 미디어 아이템 생성 및 지정 앨범에 추가
+      const batchResp = UrlFetchApp.fetch('https://photoslibrary.googleapis.com/v1/mediaItems:batchCreate', {
+        method: 'post',
+        contentType: 'application/json',
+        headers: { Authorization: 'Bearer ' + token },
+        payload: JSON.stringify({
+          albumId: albumId,
+          newMediaItems: [
+            {
+              description: String(body.description || '').slice(0, 950),
+              simpleMediaItem: {
+                fileName: fileName,
+                uploadToken: uploadToken
+              }
+            }
+          ]
+        }),
+        muteHttpExceptions: true
+      });
+      if (batchResp.getResponseCode() !== 200) {
+        return jsonOut({ ok: false, error: '앨범 등록 실패: ' + batchResp.getContentText() });
+      }
+      const batchJson = JSON.parse(batchResp.getContentText() || '{}');
+      const first = (batchJson.newMediaItemResults && batchJson.newMediaItemResults[0]) || {};
+      const item = first.mediaItem || {};
+      return jsonOut({
+        ok: true,
+        albumTitle: albumTitle,
+        albumId: albumId,
+        mediaItemId: item.id || '',
+        productUrl: item.productUrl || ''
+      });
+    }
+
+    return jsonOut({ ok: false, error: '지원하지 않는 action입니다.' });
+  } catch (err) {
+    return jsonOut({ ok: false, error: err && err.message ? err.message : String(err) });
+  }
+}`;

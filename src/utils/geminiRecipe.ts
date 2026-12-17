@@ -86,18 +86,18 @@ function buildModelOrder(preferred: string, discovered: string[]): string[] {
     new Set([
       ...(preferred && preferred !== 'auto' ? [preferred] : []),
       ...discovered,
-      'gemini-2.5-flash',
-      'gemini-2.5-flash-lite',
-      'gemini-flash-latest'
+      'gemini-4-hydrogen',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite'
     ])
   ).filter(Boolean);
 
-  // 빠른 응답 모델(flash-lite)이 항상 상위 5개 안에 포함되도록 보장
-  const lite = base.find((m) => m.includes('flash-lite'));
-  if (lite && base.indexOf(lite) > 3) {
-    const withoutLite = base.filter((m) => m !== lite);
-    withoutLite.splice(2, 0, lite);
-    return withoutLite.slice(0, 6);
+  // 빠른 응답 모델(hydrogen / flash-lite)이 항상 상위 4개 안에 포함되도록 보장
+  const fast = base.find((m) => m.includes('hydrogen') || m.includes('flash-lite'));
+  if (fast && base.indexOf(fast) > 3) {
+    const withoutFast = base.filter((m) => m !== fast);
+    withoutFast.splice(2, 0, fast);
+    return withoutFast.slice(0, 6);
   }
   return base.slice(0, 6);
 }

@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { useBrew } from '../context/BrewContext';
 import { FLAVOR_CHIPS } from '../data/defaults';
 import { computeDialInAdvice } from '../utils/brewCalc';
+import { getGooglePhotosConfig, isGooglePhotosReady, prepareLogPhoto } from '../utils/googlePhotos';
+import { IconCamera, IconCloud, IconImage, IconSettings } from './Icons';
 import type { SensoryProfile } from '../types';
 
 const FEEDBACK_OPTIONS: Array<{ id: string; label: string; sub: string }> = [
@@ -32,12 +34,41 @@ export const TastingCard: React.FC = () => {
     setSensory,
     toggleFlavorChip,
     setSessionNotes,
+    setSessionPhoto,
     setSaveNextDialIn,
-    saveBrewLog
+    saveBrewLog,
+    setTab,
+    showToast
   } = useBrew();
+
+  const cameraRef = useRef<HTMLInputElement | null>(null);
+  const galleryRef = useRef<HTMLInputElement | null>(null);
+  const [processingPhoto, setProcessingPhoto] = useState(false);
 
   const s = state.session;
   const advice = computeDialInAdvice(state, activeGrinder, activeRecipe);
+  const gphotosCfg = getGooglePhotosConfig();
+  const gphotosReady = isGooglePhotosReady();
+
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setProcessingPhoto(true);
+    try {
+      const prepared = await prepareLogPhoto(file);
+      setSessionPhoto(prepared.previewDataUrl, prepared.uploadBase64);
+      showToast(
+        gphotosReady
+          ? `사진 첨부 완료 · 기록 저장 시 구글 포토 "${gphotosCfg.albumTitle}" 앨범에 자동 업로드됩니다`
+          : '추출 사진이 첨부되었습니다'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '사진을 불러오지 못했습니다');
+    } finally {
+      setProcessingPhoto(false);
+    }
+  };
 
   return (
     <section className="bn-card p-4 sm:p-5 space-y-4 min-w-0 max-w-full overflow-hidden">
@@ -150,6 +181,92 @@ export const TastingCard: React.FC = () => {
         </div>
       </div>
 
+      {/* Extraction Photo Capture / Upload (+ Auto Google Photos Album Backup) */}
+      <div className="bn-subcard p-3.5 space-y-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-xs font-bold text-[#f5f5f3] inline-flex items-center gap-1.5">
+            <IconCamera size={14} />
+            <span>추출 사진 첨부</span>
+          </span>
+          {gphotosReady ? (
+            <span
+              className="text-[11px] font-semibold px-2 py-0.5 rounded-[2px] border inline-flex items-center gap-1"
+              style={{
+                borderColor: 'rgba(99, 176, 125, 0.45)',
+                background: 'var(--bn-sage-soft)',
+                color: 'var(--bn-sage)'
+              }}
+            >
+              <IconCloud size={12} />
+              <span>구글 포토 ({gphotosCfg.albumTitle}) 자동 업로드 ON</span>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setTab('settings')}
+              className="text-[11px] text-[#9a9aa6] hover:text-[#f5f5f3] inline-flex items-center gap-1 cursor-pointer"
+            >
+              <IconSettings size={12} />
+              <span>구글 포토 자동 업로드 설정 →</span>
+            </button>
+          )}
+        </div>
+
+        <input
+          ref={cameraRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={handlePhotoSelect}
+          className="hidden"
+        />
+        <input
+          ref={galleryRef}
+          type="file"
+          accept="image/*"
+          onChange={handlePhotoSelect}
+          className="hidden"
+        />
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={processingPhoto}
+            onClick={() => cameraRef.current?.click()}
+            className="bn-btn-ghost py-2 px-3 text-xs font-semibold"
+          >
+            <IconCamera size={14} />
+            <span>{processingPhoto ? '처리 중...' : '카메라 촬영'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={processingPhoto}
+            onClick={() => galleryRef.current?.click()}
+            className="bn-btn-ghost py-2 px-3 text-xs font-semibold"
+          >
+            <IconImage size={14} />
+            <span>갤러리 선택</span>
+          </button>
+        </div>
+
+        {s.photoDataUrl && (
+          <div className="relative rounded overflow-hidden border border-white/[0.12] bg-[#0a0a0c] max-h-52">
+            <img
+              src={s.photoDataUrl}
+              alt="추출 사진 미리보기"
+              className="w-full max-h-52 object-cover"
+            />
+            <button
+              type="button"
+              onClick={() => setSessionPhoto(undefined)}
+              className="absolute top-2 right-2 px-2.5 py-1 rounded bg-black/80 text-white text-xs font-semibold cursor-pointer"
+            >
+              ✕ 사진 제거
+            </button>
+          </div>
+        )}
+      </div>
+
       {/* Notes + Save */}
       <div className="space-y-2.5">
         <textarea
@@ -160,7 +277,7 @@ export const TastingCard: React.FC = () => {
           className="bn-input w-full px-3.5 py-2.5 text-sm resize-none"
         />
         <button type="button" onClick={saveBrewLog} className="bn-btn-accent w-full py-3.5 text-base font-bold">
-          추출 기록 저장하기
+          추출 기록 저장하기 (기록 탭 이동)
         </button>
       </div>
     </section>

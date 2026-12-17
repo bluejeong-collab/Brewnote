@@ -2,14 +2,31 @@ import type { ParsedBeanInfo } from './beanParser';
 
 const GEMINI_KEY_STORAGE = 'brewnote_gemini_api_key_v1';
 const GEMINI_MODEL_STORAGE = 'brewnote_gemini_model_v1';
+const AUTO_AI_RECIPE_STORAGE = 'brewnote_auto_ai_recipe_v1';
 export const FALLBACK_GEMINI_MODELS = [
+  'gemini-4-hydrogen',
+  'gemini-3.5-flash-lite',
+  'gemini-4-neon',
   'gemini-3.8-flash',
-  'gemini-3.5-flash',
-  'gemini-3.0-flash',
-  'gemini-2.5-flash',
-  'gemini-2.5-flash-lite',
-  'gemini-flash-latest'
+  'gemini-3.6-flash',
+  'gemini-3.1-flash-lite'
 ];
+
+export function getAutoAiRecipeEnabled(): boolean {
+  try {
+    return localStorage.getItem(AUTO_AI_RECIPE_STORAGE) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function saveAutoAiRecipeEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(AUTO_AI_RECIPE_STORAGE, String(enabled));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 let cachedDiscoveredModels: { keyHash: string; models: string[] } | null = null;
 
@@ -56,19 +73,22 @@ function scoreGeminiModel(modelId: string): number {
   const id = modelId.toLowerCase();
   if (
     !id.startsWith('gemini-') ||
-    /embedding|imagen|veo|tts|audio|live|aqa|bison|gecko|learnlm|robotics|computer-use|nano|gemma/.test(id)
+    /embedding|imagen|veo|tts|audio|live|aqa|bison|gecko|learnlm|robotics|computer-use|nano|gemma|argon|^gemini-(?:1\.|2\.0|2\.5)/.test(
+      id
+    )
   ) {
     return -1;
   }
-  // Parse major.minor version (e.g. gemini-3.8-flash -> 3.8)
   const verMatch = id.match(/^gemini-(\d+(?:\.\d+)?)/);
-  const ver = verMatch ? parseFloat(verMatch[1]) : id.includes('latest') ? 99 : 1;
+  const ver = verMatch ? parseFloat(verMatch[1]) : id.includes('latest') ? 3.8 : 1;
   let score = ver * 100;
-  if (id.includes('flash') && !id.includes('lite')) score += 50;
-  else if (id.includes('flash-lite')) score += 35;
-  else if (id.includes('pro')) score += 20;
+  if (id.includes('hydrogen')) score += 65;
+  else if (id === 'gemini-3.5-flash-lite') score += 58;
+  else if (id.includes('flash') && !id.includes('lite')) score += 50;
+  else if (id.includes('neon')) score += 45;
+  else if (id.includes('flash-lite')) score += 38;
+  else if (id.includes('carbon') || id.includes('pro')) score += 25;
   if (id.includes('exp') || id.includes('preview') || id.includes('thinking')) score -= 8;
-  // Penalize dated snapshot variants slightly vs clean alias
   if (/-\d{3,}$/.test(id)) score -= 5;
   return score;
 }

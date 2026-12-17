@@ -72,28 +72,44 @@ export function computeRecommendedTempC(
   }
 
   const roast = (bean.roastLevel || '중배전').trim();
+  const roastLower = roast.toLowerCase();
   const proc = (bean.process || '워시드').trim();
+  const procLower = proc.toLowerCase();
 
-  let roastBaseC = mode === 'espresso' ? 92 : 91;
+  const isMediumLight =
+    roast.includes('중약') || /미디엄\s*라이트|medium[\s-]*light/i.test(roastLower);
+  const isMediumDark =
+    roast.includes('중강') || /미디엄\s*다크|medium[\s-]*dark/i.test(roastLower);
+  const isLight =
+    !isMediumLight && (roast.includes('약배전') || /라이트|light|필터/i.test(roastLower));
+  const isDark =
+    !isMediumDark && (roast.includes('강배전') || /다크|dark|프렌치/i.test(roastLower));
+
+  let roastBaseC = mode === 'espresso' ? 92 : 90;
   if (mode === 'drip') {
-    if (roast.includes('약배전') && !roast.includes('중약')) roastBaseC = 94;
-    else if (roast.includes('중약')) roastBaseC = 92;
-    else if (roast.includes('중강')) roastBaseC = 88;
-    else if (roast.includes('강배전')) roastBaseC = 86;
+    if (isLight) roastBaseC = 94;
+    else if (isMediumLight) roastBaseC = 92;
+    else if (isMediumDark) roastBaseC = 88;
+    else if (isDark) roastBaseC = 86;
     else roastBaseC = 90; // 중배전
   } else {
-    if (roast.includes('약배전') && !roast.includes('중약')) roastBaseC = 94;
-    else if (roast.includes('중약')) roastBaseC = 93;
-    else if (roast.includes('중강')) roastBaseC = 90;
-    else if (roast.includes('강배전')) roastBaseC = 88;
+    if (isLight) roastBaseC = 94;
+    else if (isMediumLight) roastBaseC = 93;
+    else if (isMediumDark) roastBaseC = 90;
+    else if (isDark) roastBaseC = 88;
     else roastBaseC = 92; // 중배전
   }
 
   let processDeltaC = 0;
-  if (proc.includes('애너로빅')) processDeltaC = mode === 'drip' ? -2 : -1;
-  else if (proc.includes('디카페인')) processDeltaC = mode === 'drip' ? -2 : -1;
-  else if (proc.includes('내추럴')) processDeltaC = -1;
-  else if (proc.includes('허니') && mode === 'drip') processDeltaC = -1;
+  if (proc.includes('애너로빅') || /무산소|카보닉|발효|anaerobic|carbonic|co-?ferment/i.test(procLower)) {
+    processDeltaC = mode === 'drip' ? -2 : -1;
+  } else if (proc.includes('디카페인') || /decaf/i.test(procLower)) {
+    processDeltaC = mode === 'drip' ? -2 : -1;
+  } else if (proc.includes('내추럴') || proc.includes('네추럴') || /natural/i.test(procLower)) {
+    processDeltaC = -1;
+  } else if ((proc.includes('허니') || /펄프드|honey|pulped/i.test(procLower)) && mode === 'drip') {
+    processDeltaC = -1;
+  }
 
   // 레시피 특수 성향 (예: 터보샷/리스트레토 등)은 미세 반영하되 원두 특성을 우선
   let recipeDeltaC = 0;
@@ -108,8 +124,8 @@ export function computeRecommendedTempC(
   const parts: string[] = [roast];
   if (proc) parts.push(proc);
   if (processDeltaC < 0) parts.push(`${processDeltaC}°C 보정`);
-  else if (roast.includes('약배전') && !roast.includes('중약')) parts.push('고온 추출');
-  else if (roast.includes('중강') || roast.includes('강배전')) parts.push('저온 부드럽게');
+  else if (isLight) parts.push('고온 추출');
+  else if (isMediumDark || isDark) parts.push('저온 부드럽게');
 
   return {
     tempC,

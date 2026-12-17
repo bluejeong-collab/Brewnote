@@ -1,6 +1,7 @@
 import type { AppState, PourMethodId } from '../types';
 import { createDefaultState, STORAGE_KEY } from '../data/defaults';
 import { DRIPPERS, POUR_METHODS } from '../data/equipment';
+import { computeRecommendedTempC } from './brewCalc';
 
 export function mergeAndMigrateState(parsed: Partial<AppState> | null | undefined): AppState {
   const base = createDefaultState();
@@ -117,9 +118,37 @@ export function mergeAndMigrateState(parsed: Partial<AppState> | null | undefine
 
   merged.beans = (merged.beans || base.beans).map((b) => {
     const def = base.beans.find((d) => d.id === b.id);
+    if (b.id === 'bean_guatemala' && b.nextDialIn?.tempC === 94) {
+      return {
+        ...b,
+        nextDialInNote: def?.nextDialInNote || '브레빌 920 롱블랙 · 말코닉 X64 SD 1.0 · 90°C 추천',
+        nextDialIn: {
+          ...b.nextDialIn,
+          tempC: 90,
+          changes: def?.nextDialIn?.changes || b.nextDialIn.changes
+        }
+      };
+    }
     if (def && b.nextDialIn === undefined) return { ...b, nextDialIn: def.nextDialIn };
     return b;
   });
+
+  // 기존 초기 스냅샷에서 중강배전 과테말라가 94°C로 고정되어 있던 경우 적정 수온으로 자동 보정
+  const activeBean = merged.beans.find((b) => b.id === merged.session.beanId) || merged.beans[0];
+  if (
+    activeBean &&
+    activeBean.id === 'bean_guatemala' &&
+    merged.session.tempC === 94 &&
+    merged.prefs.lastTempByMode[merged.session.mode] === undefined
+  ) {
+    const curRec = merged.recipes.find((r) => r.id === merged.session.recipeId) || merged.recipes[0];
+    const curM =
+      merged.session.mode === 'espresso'
+        ? merged.machines.find((m) => m.id === merged.session.machineId) || merged.machines[0]
+        : null;
+    merged.session.tempC = computeRecommendedTempC(activeBean, merged.session.mode, curRec, curM).tempC;
+    merged.session.appliedDialIn = null;
+  }
 
   return merged;
 }
@@ -140,6 +169,16 @@ export function saveState(state: AppState): void {
     copy.session.timerRunning = false;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(copy));
   } catch {
-    // Ignore storage quota errors
+    // 저장소 용량 초과 시 오래된 기록(최근 40건 이후)의 로컬 썸네일만 정리하여 새 기록 유실 방지
+    try {
+      const trimmed: AppState = structuredClone(state);
+      trimmed.session.timerRunning = false;
+      trimmed.logs = trimmed.logs.map((l, idx) =>
+        idx >= 40 && l.photoDataUrl ? { ...l, photoDataUrl: undefined } : l
+      );
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+    } catch {
+      // Ignore storage quota errors
+    }
   }
 }

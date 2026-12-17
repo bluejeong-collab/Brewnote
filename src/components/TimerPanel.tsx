@@ -203,9 +203,10 @@ export const TimerPanel: React.FC = () => {
               type="button"
               onClick={finishBrew}
               className="bn-btn-ghost px-3 py-2.5 text-xs font-semibold shrink-0"
+              title="기록 저장 없이 추출을 마치고 선택한 옵션들을 기본값(Default)으로 초기화합니다"
             >
               <IconCheck size={14} />
-              <span>완료</span>
+              <span>추출 완료</span>
             </button>
 
             <button
@@ -217,6 +218,9 @@ export const TimerPanel: React.FC = () => {
             >
               <IconReset size={14} />
             </button>
+          </div>
+          <div className="text-[11px] text-[#8e8e98] leading-snug">
+            기록을 남기려면 아래 맛 피드백 작성 후 <strong>추출 기록 저장하기</strong>를, 기록 없이 마치려면 <strong>추출 완료</strong>를 눌러주세요.
           </div>
         </div>
 

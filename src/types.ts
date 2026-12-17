@@ -192,6 +192,11 @@ export interface BrewLog {
   sensory: SensoryProfile;
   flavors: string[];
   notes: string;
+  updatedAt?: string;
+  photoDataUrl?: string;
+  googlePhotoUploaded?: boolean;
+  googlePhotoAlbum?: string;
+  googlePhotoUrl?: string;
 }
 
 export interface UserPrefs {
@@ -241,6 +246,7 @@ export interface BrewSession {
   sensory: SensoryProfile;
   flavors: string[];
   notes: string;
+  photoDataUrl?: string;
   saveNextDialIn: boolean;
 }
 
@@ -281,4 +287,5 @@ export type ActiveModal =
   | { type: 'espressoManage' }
   | { type: 'campingGear' }
   | { type: 'colorPalette' }
-  | { type: 'pourGuide'; recipeId: string };
+  | { type: 'pourGuide'; recipeId: string }
+  | { type: 'editLog'; logId: string };

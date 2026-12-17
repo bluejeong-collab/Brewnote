@@ -14,7 +14,12 @@ import {
 } from '../utils/brewCalc';
 import { generateRealtimeAiRecipe } from '../utils/geminiRecipe';
 import { getBaristaSkillConfig } from '../utils/baristaSkill';
-import { getSavedGeminiApiKey } from '../utils/geminiVision';
+import {
+  getAutoAiRecipeEnabled,
+  getSavedGeminiApiKey,
+  saveAutoAiRecipeEnabled,
+  saveGeminiApiKey
+} from '../utils/geminiVision';
 import type { BrewStep, SimMode } from '../types';
 import {
   IconArrowUpDown,
@@ -142,15 +147,20 @@ export const BrewTab: React.FC = () => {
     adjustTemp,
     toggleIced,
     toggleEyCalc,
-    setTdsPercent
+    setTdsPercent,
+    finishBrew
   } = useBrew();
 
   const [showAllBeans, setShowAllBeans] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
   const [aiStyleHint, setAiStyleHint] = useState('');
+  const [autoAiEnabled, setAutoAiEnabled] = useState<boolean>(() => getAutoAiRecipeEnabled());
+  const [inlineApiKey, setInlineApiKey] = useState('');
+  const [keyVersion, setKeyVersion] = useState(0);
   const [expandedRecipeIds, setExpandedRecipeIds] = useState<Record<string, boolean>>({});
   const [stepsExpanded, setStepsExpanded] = useState(false);
+  const lastAutoAiContextRef = useRef<string>('');
 
   // Section refs for guided scroll-down within each step
   const doseSectionRef = useRef<HTMLDivElement | null>(null);
@@ -254,7 +264,7 @@ export const BrewTab: React.FC = () => {
     ? state.prefs.dripDoseG != null
     : state.prefs.machineDoseMap[activeMachine.id] != null;
 
-  const hasGeminiKey = Boolean(getSavedGeminiApiKey());
+  const hasGeminiKey = Boolean(getSavedGeminiApiKey()) || keyVersion < 0;
   const activeSkill = getBaristaSkillConfig();
   const currentContextKey = buildLiveContextKey({
     beanId: activeBean?.id,
@@ -326,6 +336,7 @@ export const BrewTab: React.FC = () => {
   const handleSelectGrinderGuided = (grinderId: string) => {
     selectGrinder(grinderId);
     if (isUnfolded) {
+      setBrewStep(4);
       scrollToRef(step4CardRef);
     } else {
       scheduleStepAdvance(4);
@@ -337,11 +348,13 @@ export const BrewTab: React.FC = () => {
     scheduleStepAdvance(5);
   };
 
-  const handleGenerateAiRecipe = async () => {
+  const runGenerateAiRecipe = async (advanceOnComplete: boolean) => {
     const key = getSavedGeminiApiKey();
     if (!key) {
-      setTab('settings');
-      showToast('설정 탭에서 무료 Gemini API 키를 등록해 주세요');
+      if (advanceOnComplete) {
+        setTab('settings');
+        showToast('설정 탭에서 무료 Gemini API 키를 등록해 주세요');
+      }
       return;
     }
     setAiLoading(true);
@@ -365,13 +378,56 @@ export const BrewTab: React.FC = () => {
         key
       );
       applyLiveAiRecipe(res.recipe);
-      scheduleStepAdvance(5);
+      if (advanceOnComplete) {
+        scheduleStepAdvance(5);
+      }
     } catch (e) {
       setAiError(e instanceof Error ? e.message : 'AI 맞춤 레시피 생성에 실패했습니다.');
     } finally {
       setAiLoading(false);
     }
   };
+
+  const handleGenerateAiRecipe = () => runGenerateAiRecipe(true);
+
+  const handleToggleAutoAi = () => {
+    const next = !autoAiEnabled;
+    setAutoAiEnabled(next);
+    saveAutoAiRecipeEnabled(next);
+    if (next) {
+      lastAutoAiContextRef.current = '';
+    }
+    showToast(
+      next
+        ? '04 레시피 단계 진입 시 실시간 Gemini 맞춤 레시피를 자동 생성합니다'
+        : '자동 AI 레시피 생성을 껐습니다 (버튼 클릭 시 생성)'
+    );
+  };
+
+  const handleSaveInlineApiKey = () => {
+    const clean = inlineApiKey.trim();
+    if (!clean) {
+      showToast('Gemini API 키를 입력해 주세요');
+      return;
+    }
+    saveGeminiApiKey(clean);
+    setInlineApiKey('');
+    setKeyVersion((v) => v + 1);
+    lastAutoAiContextRef.current = '';
+    showToast('Gemini API 키가 등록되었습니다 · 실시간 맞춤 레시피를 생성합니다');
+  };
+
+  // 04 레시피 단계 진입 시 현재 원두·원두량·추출 방식에 맞는 실시간 Gemini 레시피 자동 생성
+  useEffect(() => {
+    if (step !== 4) return;
+    if (!autoAiEnabled || !hasGeminiKey || aiLoading) return;
+    if (isAiActive && !isAiStale) return;
+    if (lastAutoAiContextRef.current === currentContextKey) return;
+
+    lastAutoAiContextRef.current = currentContextKey;
+    void runGenerateAiRecipe(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, autoAiEnabled, hasGeminiKey, currentContextKey, isAiActive, isAiStale]);
 
   const tdsNum = parseFloat(s.tdsPercent);
   const eyPercent =
@@ -542,27 +598,42 @@ export const BrewTab: React.FC = () => {
             </button>
           )}
 
-          {/* Pure Taste Info Row */}
+          {/* Pure Taste Info Row + Auto Water Temp & Grind Preview */}
           {activeBean && (
-            <div className="bn-subcard px-3.5 py-2.5 flex items-center gap-2.5 flex-wrap">
-              <span className="text-sm font-bold shrink-0" style={{ color: 'var(--bn-accent)' }}>
-                맛
-              </span>
-              {activeBean.flavorNotes && activeBean.flavorNotes.length > 0 ? (
-                <div className="flex items-center gap-2 flex-wrap">
-                  {activeBean.flavorNotes.map((note, idx) => (
-                    <span
-                      key={idx}
-                      className="px-2.5 py-1 text-xs font-medium rounded-[2px] border"
-                      style={{ borderColor: 'var(--bn-border)', color: 'var(--bn-ink)' }}
-                    >
-                      #{note}
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <span className="text-sm text-[#787882]">등록된 컵노트가 없습니다</span>
-              )}
+            <div className="space-y-2">
+              <div className="bn-subcard px-3.5 py-2.5 flex items-center gap-2.5 flex-wrap">
+                <span className="text-sm font-bold shrink-0" style={{ color: 'var(--bn-accent)' }}>
+                  맛
+                </span>
+                {activeBean.flavorNotes && activeBean.flavorNotes.length > 0 ? (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {activeBean.flavorNotes.map((note, idx) => (
+                      <span
+                        key={idx}
+                        className="px-2.5 py-1 text-xs font-medium rounded-[2px] border"
+                        style={{ borderColor: 'var(--bn-border)', color: 'var(--bn-ink)' }}
+                      >
+                        #{note}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-sm text-[#787882]">등록된 컵노트가 없습니다</span>
+                )}
+              </div>
+
+              <div className="bn-subcard px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap text-xs">
+                <span className="text-[#c8c8d2]">
+                  원두 적정 물 온도{' '}
+                  <strong className="tabular text-[#f5f5f3]" style={{ color: 'var(--bn-accent)' }}>
+                    {s.tempC}°C
+                  </strong>{' '}
+                  <span className="text-[#8e8e98]">({tempRec.reason})</span>
+                </span>
+                <span className="text-[#9a9aa6] tabular">
+                  {s.doseG}g 권장 분쇄 <strong className="text-[#f5f5f3]">{formatGrinderVal(activeGrinder, grindSpec.start)}</strong>
+                </span>
+              </div>
             </div>
           )}
 
@@ -771,6 +842,54 @@ export const BrewTab: React.FC = () => {
               {isDrip ? '급랭 분할 (뜨거운 물 60% + 얼음 40%)' : '아이스 아메리카노 · 리스트레토 샷'}
             </div>
           </button>
+        </div>
+      </div>
+
+      {/* Bean-Matched Optimal Water Temperature Control inside Step 02 */}
+      <div className="pt-4 border-t space-y-2.5" style={{ borderColor: 'var(--bn-border)' }}>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-xs text-[#9a9aa6] font-semibold">
+            원두 맞춤 추출 물 온도 ({tempRec.reason})
+          </span>
+          {s.tempC !== tempRec.tempC ? (
+            <button
+              type="button"
+              onClick={applyRecommendedTemp}
+              className="bn-btn-ghost px-2.5 py-1 text-xs font-semibold"
+            >
+              권장 {tempRec.tempC}°C 맞추기
+            </button>
+          ) : (
+            <span className="text-xs font-semibold" style={{ color: 'var(--bn-sage)' }}>
+              ● 원두 적정 온도 자동 적용됨
+            </span>
+          )}
+        </div>
+        <div className="bn-subcard p-3 flex items-center justify-between gap-3">
+          <div className="text-xs text-[#b0b0ba]">
+            {activeBean?.name || '선택 원두'} · 권장 <strong className="text-[#f5f5f3] tabular">{tempRec.tempC}°C</strong>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => adjustTemp(-1)}
+              className="bn-btn-ghost w-9 h-9 text-base font-bold"
+              title="물 온도 낮추기"
+            >
+              -
+            </button>
+            <div className="min-w-[68px] text-center font-bold text-lg tabular text-[#f5f5f3]">
+              {s.tempC}°C
+            </div>
+            <button
+              type="button"
+              onClick={() => adjustTemp(1)}
+              className="bn-btn-ghost w-9 h-9 text-base font-bold"
+              title="물 온도 높이기"
+            >
+              +
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -1003,13 +1122,19 @@ export const BrewTab: React.FC = () => {
           </div>
         )}
 
-        <div className="bn-subcard p-3 space-y-1 text-xs">
+        <div className="bn-subcard p-3 space-y-1.5 text-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="font-bold text-[#f5f5f3]">{activeGrinder.name}</span>
             <span className="text-[#9a9aa6]">{activeGrinder.burr}</span>
           </div>
-          <div className="text-[#8e8e98]">
-            {activeGrinder.note || '레시피 선택 후 05 추출세팅 단계에서 정밀 그라인딩 눈금이 자동 산출됩니다.'}
+          <div className="text-[#c8c8d2] tabular">
+            현재 {activeBean?.name || '원두'} · <strong>{s.doseG}g</strong> 기준 권장 눈금:{' '}
+            <strong style={{ color: 'var(--bn-accent)' }}>
+              {formatGrinderVal(activeGrinder, grindSpec.start)}
+            </strong>{' '}
+            <span className="text-[#8e8e98]">
+              (권장 {formatGrinderVal(activeGrinder, grindSpec.min)}~{formatGrinderVal(activeGrinder, grindSpec.max)})
+            </span>
           </div>
         </div>
       </div>
@@ -1084,15 +1209,29 @@ export const BrewTab: React.FC = () => {
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => setTab('settings')}
-            className="bn-btn-ghost px-2 py-1 text-[11px] font-semibold shrink-0"
-            title="설정에서 AI 바리스타 스킬 편집"
-          >
-            <IconSettings size={12} />
-            <span>스킬 편집</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {hasGeminiKey && (
+              <button
+                type="button"
+                onClick={handleToggleAutoAi}
+                className={`px-2 py-1 text-[11px] font-bold rounded-[2px] cursor-pointer ${
+                  autoAiEnabled ? 'bn-btn-accent' : 'bn-btn-ghost'
+                }`}
+                title="04 단계 진입 시 원두·원두량·추출방식에 맞춰 실시간 Gemini 레시피를 자동 생성합니다"
+              >
+                자동생성 {autoAiEnabled ? 'ON' : 'OFF'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setTab('settings')}
+              className="bn-btn-ghost px-2 py-1 text-[11px] font-semibold shrink-0"
+              title="설정에서 AI 바리스타 스킬 편집"
+            >
+              <IconSettings size={12} />
+              <span>스킬 편집</span>
+            </button>
+          </div>
         </div>
 
         {hasGeminiKey ? (
@@ -1165,18 +1304,34 @@ export const BrewTab: React.FC = () => {
             )}
           </div>
         ) : (
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="text-xs text-[#9a9aa6]">
-              설정에서 무료 Gemini API 키를 등록하면 <strong>{activeSkill.name}</strong> 스킬로 실시간 레시피를 생성할 수 있습니다.
-            </span>
-            <button
-              type="button"
-              onClick={() => setTab('settings')}
-              className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold shrink-0"
-            >
-              <IconSettings size={13} />
-              <span>Gemini 연동 →</span>
-            </button>
+          <div className="space-y-2.5">
+            <div className="text-xs text-[#c8c8d2] leading-relaxed">
+              원두 종류·원두량({s.doseG}g)·추출 장비에 맞춘 <strong>실시간 Gemini 레시피</strong>를 생성하려면 무료 Gemini API 키를 1회 등록해 주세요. (미등록 시 아래 저장된 프리셋 레시피가 표시됩니다.)
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <input
+                type="password"
+                value={inlineApiKey}
+                onChange={(e) => setInlineApiKey(e.target.value)}
+                placeholder="AIzaSy... (Gemini API 키 바로 입력)"
+                className="bn-input flex-1 min-w-[180px] px-2.5 py-1.5 text-xs font-mono"
+              />
+              <button
+                type="button"
+                onClick={handleSaveInlineApiKey}
+                className="bn-btn-accent px-3 py-1.5 text-xs font-bold shrink-0"
+              >
+                키 저장 · 실시간 생성
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('settings')}
+                className="bn-btn-ghost px-2.5 py-1.5 text-xs font-semibold shrink-0"
+              >
+                <IconSettings size={13} />
+                <span>설정 탭</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -2027,10 +2182,10 @@ export const BrewTab: React.FC = () => {
             ) : (
               <button
                 type="button"
-                onClick={() => goStep(1)}
-                className="bn-btn-ghost px-4 py-3 text-sm font-bold"
+                onClick={finishBrew}
+                className="bn-btn-accent px-4 py-3 text-sm font-bold"
               >
-                ↺ 새 추출 시작 (01 원두)
+                ↺ 브루잉 추출 완료 (기본값 초기화)
               </button>
             )}
           </>
@@ -2055,10 +2210,10 @@ export const BrewTab: React.FC = () => {
             ) : (
               <button
                 type="button"
-                onClick={() => goStep(1)}
+                onClick={finishBrew}
                 className="bn-btn-accent flex-[1.4] py-3 text-sm font-bold"
               >
-                ↺ 새 추출 (01 원두)
+                ↺ 추출 완료 (기본값 초기화)
               </button>
             )}
           </>

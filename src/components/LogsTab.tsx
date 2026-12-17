@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useBrew } from '../context/BrewContext';
 import { fmtTime } from '../utils/brewCalc';
+import { isGooglePhotosReady } from '../utils/googlePhotos';
+import { IconCloud, IconExternalLink, IconUpload } from './Icons';
 
 const FEEDBACK_LABEL: Record<string, string> = {
   under: '시고 밍밍함',
@@ -12,8 +14,9 @@ const FEEDBACK_LABEL: Record<string, string> = {
 };
 
 export const LogsTab: React.FC = () => {
-  const { state, deleteLog } = useBrew();
+  const { state, setModal, deleteLog, uploadLogPhotoToGoogle, uploadingPhotoLogId } = useBrew();
   const [filter, setFilter] = useState<'all' | 'drip' | 'espresso'>('all');
+  const gphotosReady = isGooglePhotosReady();
 
   const logs = state.logs.filter((l) => (filter === 'all' ? true : l.category === filter));
   const avgRating =
@@ -101,19 +104,80 @@ export const LogsTab: React.FC = () => {
                     {fmtTime(log.totalTimeSec)}
                   </div>
                 </div>
-                <div className="text-right shrink-0">
+                <div className="text-right shrink-0 space-y-1.5">
                   <div className="text-base font-bold tabular" style={{ color: 'var(--bn-accent)' }}>
                     {'★'.repeat(log.rating)}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => deleteLog(log.id)}
-                    className="text-xs text-[#8e8e98] hover:text-[#e03e36] mt-1 cursor-pointer"
-                  >
-                    삭제
-                  </button>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setModal({ type: 'editLog', logId: log.id })}
+                      className="bn-btn-ghost px-2.5 py-1 text-xs font-semibold"
+                    >
+                      수정
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteLog(log.id)}
+                      className="text-xs text-[#8e8e98] hover:text-[#e03e36] px-1.5 py-1 cursor-pointer"
+                    >
+                      삭제
+                    </button>
+                  </div>
                 </div>
               </div>
+
+              {log.photoDataUrl && (
+                <div className="space-y-1.5">
+                  <div className="rounded overflow-hidden border border-white/[0.1] bg-[#0a0a0c] max-h-64">
+                    <img
+                      src={log.photoDataUrl}
+                      alt={`${log.beanName} 추출 사진`}
+                      className="w-full max-h-64 object-cover"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+                    {uploadingPhotoLogId === log.id ? (
+                      <span className="text-[#c8c8d2] inline-flex items-center gap-1.5">
+                        <IconCloud size={13} />
+                        <span>구글 포토 앨범에 업로드 중...</span>
+                      </span>
+                    ) : log.googlePhotoUploaded ? (
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span
+                          className="font-semibold inline-flex items-center gap-1"
+                          style={{ color: 'var(--bn-sage)' }}
+                        >
+                          <IconCloud size={13} />
+                          <span>✓ 구글 포토 ({log.googlePhotoAlbum || '전용 앨범'}) 업로드됨</span>
+                        </span>
+                        {log.googlePhotoUrl && (
+                          <a
+                            href={log.googlePhotoUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[#b4b4be] hover:text-[#f5f5f3] inline-flex items-center gap-1 underline"
+                          >
+                            <span>구글 포토 열기</span>
+                            <IconExternalLink size={11} />
+                          </a>
+                        )}
+                      </div>
+                    ) : gphotosReady ? (
+                      <button
+                        type="button"
+                        onClick={() => void uploadLogPhotoToGoogle(log.id)}
+                        className="bn-btn-ghost px-2.5 py-1 text-xs font-semibold"
+                      >
+                        <IconUpload size={12} />
+                        <span>구글 포토 앨범에 올리기</span>
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+                  </div>
+                </div>
+              )}
 
               {log.flavors.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">

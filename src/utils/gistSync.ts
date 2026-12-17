@@ -335,13 +335,27 @@ export async function pullPayloadFromGist(
   return { gistId, payload: parsed };
 }
 
-function mergeById<T extends { id: string }>(primary: T[], secondary: T[]): T[] {
+function mergeById<T extends { id: string; updatedAt?: string }>(primary: T[], secondary: T[]): T[] {
+  const secondaryMap = new Map<string, T>();
+  for (const item of secondary) {
+    if (item?.id && !secondaryMap.has(item.id)) {
+      secondaryMap.set(item.id, item);
+    }
+  }
+
   const seen = new Set<string>();
   const out: T[] = [];
   for (const item of primary) {
     if (!item?.id || seen.has(item.id)) continue;
     seen.add(item.id);
-    out.push(item);
+    const other = secondaryMap.get(item.id);
+    if (other?.updatedAt) {
+      const pTime = Date.parse(item.updatedAt || '') || 0;
+      const sTime = Date.parse(other.updatedAt) || 0;
+      out.push(sTime > pTime ? other : item);
+    } else {
+      out.push(item);
+    }
   }
   for (const item of secondary) {
     if (!item?.id || seen.has(item.id)) continue;
