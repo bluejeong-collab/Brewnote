@@ -196,6 +196,9 @@ export interface BrewLog {
   photoDataUrl?: string;
   googlePhotoUploaded?: boolean;
   googlePhotoAlbum?: string;
+  googlePhotoAlbumId?: string;
+  googlePhotoMediaItemId?: string;
+  googlePhotoFileName?: string;
   googlePhotoUrl?: string;
   googlePhotoError?: string;
 }

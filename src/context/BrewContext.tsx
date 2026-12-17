@@ -33,7 +33,11 @@ import {
   getDefaultDoseForMode,
   getRecipeGrindSpec
 } from '../utils/brewCalc';
-import { isGooglePhotosReady, uploadPhotoToGooglePhotos } from '../utils/googlePhotos';
+import {
+  isGooglePhotosReady,
+  removePhotoFromGooglePhotosAlbum,
+  uploadPhotoToGooglePhotos
+} from '../utils/googlePhotos';
 import { normalizeHex } from '../utils/color';
 import { playChime, releaseScreenWakeLock, requestScreenWakeLock } from '../utils/audio';
 import {
@@ -715,6 +719,9 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (found) {
             found.googlePhotoUploaded = true;
             found.googlePhotoAlbum = res.albumTitle;
+            found.googlePhotoAlbumId = res.albumId;
+            found.googlePhotoMediaItemId = res.mediaItemId;
+            found.googlePhotoFileName = res.fileName;
             found.googlePhotoUrl = res.productUrl;
             found.googlePhotoError = undefined;
             found.updatedAt = new Date().toISOString();
@@ -1556,12 +1563,15 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     updateLog: (logId, patch, highResBase64) => {
       let updatedSnapshot: BrewLog | null = null;
+      let prevPhotoSnapshot: BrewLog | null = null;
       let photoChanged = false;
+      let photoRemoved = false;
 
       updateState((d) => {
         const idx = d.logs.findIndex((l) => l.id === logId);
         if (idx === -1) return;
         const prev = d.logs[idx];
+        prevPhotoSnapshot = structuredClone(prev);
 
         const nextBeanId = patch.beanId !== undefined ? patch.beanId : prev.beanId;
         const nextDose = patch.doseG !== undefined ? Math.max(1, Number(patch.doseG) || prev.doseG) : prev.doseG;
@@ -1584,24 +1594,23 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         photoChanged = Boolean(patch.photoDataUrl && patch.photoDataUrl !== prev.photoDataUrl);
+        photoRemoved = Boolean(patch.photoDataUrl === undefined && 'photoDataUrl' in patch && prev.photoDataUrl);
         const nextLog: BrewLog = {
           ...prev,
           ...patch,
           doseG: nextDose,
           updatedAt: new Date().toISOString(),
-          ...(patch.photoDataUrl === undefined && 'photoDataUrl' in patch
+          ...(photoRemoved || photoChanged
             ? {
                 googlePhotoUploaded: false,
                 googlePhotoAlbum: undefined,
-                googlePhotoUrl: undefined
+                googlePhotoAlbumId: undefined,
+                googlePhotoMediaItemId: undefined,
+                googlePhotoFileName: undefined,
+                googlePhotoUrl: undefined,
+                googlePhotoError: undefined
               }
-            : photoChanged
-              ? {
-                  googlePhotoUploaded: false,
-                  googlePhotoAlbum: undefined,
-                  googlePhotoUrl: undefined
-                }
-              : {})
+            : {})
         };
         d.logs[idx] = nextLog;
         updatedSnapshot = structuredClone(nextLog);
@@ -1609,6 +1618,22 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setModal(null);
       showToast('추출 기록이 수정되었습니다');
+
+      const oldSnap = prevPhotoSnapshot as BrewLog | null;
+      if (
+        (photoRemoved || photoChanged) &&
+        oldSnap &&
+        isGooglePhotosReady() &&
+        (oldSnap.googlePhotoUploaded || oldSnap.googlePhotoMediaItemId || oldSnap.googlePhotoUrl)
+      ) {
+        void removePhotoFromGooglePhotosAlbum({
+          albumId: oldSnap.googlePhotoAlbumId,
+          albumTitle: oldSnap.googlePhotoAlbum,
+          mediaItemId: oldSnap.googlePhotoMediaItemId,
+          fileName: oldSnap.googlePhotoFileName || `brewnote_${oldSnap.brewedAt.slice(0, 10)}_${oldSnap.id}.jpg`,
+          productUrl: oldSnap.googlePhotoUrl
+        });
+      }
 
       const snap = updatedSnapshot as BrewLog | null;
       if (photoChanged && snap && snap.photoDataUrl && isGooglePhotosReady()) {
@@ -1621,10 +1646,41 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     uploadingPhotoLogId,
 
     deleteLog: (logId) => {
+      let deletedSnapshot: BrewLog | null = null;
       updateState((d) => {
+        const found = d.logs.find((l) => l.id === logId);
+        if (found) deletedSnapshot = structuredClone(found);
         d.logs = d.logs.filter((l) => l.id !== logId);
       });
-      showToast('추출 기록이 삭제되었습니다');
+
+      const removed = deletedSnapshot as BrewLog | null;
+      if (
+        removed &&
+        isGooglePhotosReady() &&
+        (removed.googlePhotoUploaded || removed.googlePhotoMediaItemId || removed.googlePhotoUrl)
+      ) {
+        showToast('추출 기록 삭제 · 구글 포토 앨범에서도 사진을 제거하는 중...');
+        void (async () => {
+          const res = await removePhotoFromGooglePhotosAlbum({
+            albumId: removed.googlePhotoAlbumId,
+            albumTitle: removed.googlePhotoAlbum,
+            mediaItemId: removed.googlePhotoMediaItemId,
+            fileName: removed.googlePhotoFileName || `brewnote_${removed.brewedAt.slice(0, 10)}_${removed.id}.jpg`,
+            productUrl: removed.googlePhotoUrl
+          });
+          if (res.ok) {
+            showToast(
+              res.removed
+                ? '추출 기록 삭제 · 구글 포토 앨범에서도 사진이 제거되었습니다'
+                : '추출 기록이 삭제되었습니다'
+            );
+          } else if (res.error) {
+            showToast(`기록 삭제됨 · 구글 포토 제거 오류: ${res.error}`);
+          }
+        })();
+      } else {
+        showToast('추출 기록이 삭제되었습니다');
+      }
     },
 
     addBean: (bean) => {

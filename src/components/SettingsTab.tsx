@@ -861,7 +861,10 @@ export const SettingsTab: React.FC = () => {
               </span>
             </div>
             <p className="text-sm text-[#8e8e98] mt-1 leading-relaxed">
-              추출 기록에서 사진을 찍거나 첨부해 저장할 때, 내 구글 계정의 <strong>지정한 구글 포토 앨범</strong>(없으면 자동 생성)으로 원본 화질 사진과 추출 메모를 자동 백업합니다.
+              추출 기록에서 사진을 찍거나 첨부해 저장할 때 내 구글 계정의 <strong>지정한 구글 포토 앨범</strong>(없으면 자동 생성)으로 자동 백업하며, 기록을 삭제하거나 사진을 교체하면 해당 앨범에서도 사진이 자동으로 제거됩니다.
+            </p>
+            <p className="text-xs text-[#6f6f7b] mt-1">
+              ※ 구글 포토 공식 API 보안 정책상 외부 앱의 &apos;전체 보관함/휴지통 영구 삭제&apos; API는 제공되지 않아 지정된 전용 앨범 목록에서 자동 제외됩니다.
             </p>
           </div>
 
