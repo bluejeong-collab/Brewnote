@@ -582,12 +582,19 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
           gearSubTab: current.gearSubTab
         });
         const remoteFp = getSyncFingerprint(remoteRefState);
-        const currentSkill = buildSyncPayload(merged).baristaSkill;
+        const builtPayload = buildSyncPayload(merged);
+        const currentSkill = builtPayload.baristaSkill;
         const skillChangedFromRemote =
           Boolean(currentSkill?.content) &&
           (currentSkill?.content !== pulled.payload.baristaSkill?.content ||
             currentSkill?.enabled !== pulled.payload.baristaSkill?.enabled ||
             currentSkill?.name !== pulled.payload.baristaSkill?.name);
+        const currentGPhotos = builtPayload.googlePhotos;
+        const gphotosChangedFromRemote =
+          Boolean(currentGPhotos?.webAppUrl) &&
+          (currentGPhotos?.webAppUrl !== pulled.payload.googlePhotos?.webAppUrl ||
+            currentGPhotos?.albumTitle !== pulled.payload.googlePhotos?.albumTitle ||
+            currentGPhotos?.enabled !== pulled.payload.googlePhotos?.enabled);
 
         if (mergedFp !== localFp) {
           saveState(merged);
@@ -596,7 +603,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         setSkillSyncRevision((r) => r + 1);
 
-        if (mergedFp !== remoteFp || skillChangedFromRemote) {
+        if (mergedFp !== remoteFp || skillChangedFromRemote || gphotosChangedFromRemote) {
           const pushed = await pushStateToGist(merged, cfg.token, pulled.gistId);
           setGistId(pushed.gistId);
           setLastSyncAt(pushed.updatedAt);
@@ -698,13 +705,23 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
             found.googlePhotoUploaded = true;
             found.googlePhotoAlbum = res.albumTitle;
             found.googlePhotoUrl = res.productUrl;
+            found.googlePhotoError = undefined;
             found.updatedAt = new Date().toISOString();
           }
         });
         showToast(`구글 포토 "${res.albumTitle}" 앨범에 업로드 완료`);
         return true;
       }
-      showToast(`구글 포토 업로드 실패: ${res.error || '설정을 확인해 주세요'}`);
+      const errText = res.error || '설정을 확인해 주세요';
+      updateState((d) => {
+        const found = d.logs.find((l) => l.id === logId);
+        if (found) {
+          found.googlePhotoUploaded = false;
+          found.googlePhotoError = errText;
+          found.updatedAt = new Date().toISOString();
+        }
+      });
+      showToast(`구글 포토 업로드 실패: ${errText}`);
       return false;
     },
     [showToast, updateState]

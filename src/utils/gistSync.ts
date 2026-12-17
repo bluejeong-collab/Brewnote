@@ -1,5 +1,6 @@
 import type { AppState, Bean, BrewLog, EspressoMachine, Grinder, Recipe } from '../types';
 import { getBaristaSkillConfig, saveBaristaSkillConfig } from './baristaSkill';
+import { getGooglePhotosConfig, saveGooglePhotosConfig } from './googlePhotos';
 import { mergeAndMigrateState } from './storage';
 
 const GIST_TOKEN_KEY = 'brewnote_gist_token_v1';
@@ -29,6 +30,12 @@ export interface GistSyncPayload {
     enabled: boolean;
     name: string;
     content: string;
+  };
+  googlePhotos?: {
+    enabled: boolean;
+    webAppUrl: string;
+    albumTitle: string;
+    secretKey: string;
   };
 }
 
@@ -207,6 +214,7 @@ export function buildSyncPayload(state: AppState, updatedAt?: string): GistSyncP
   };
 
   const skill = getBaristaSkillConfig();
+  const gphotos = getGooglePhotosConfig();
   return {
     schemaVersion: 1,
     updatedAt: updatedAt || new Date().toISOString(),
@@ -215,7 +223,17 @@ export function buildSyncPayload(state: AppState, updatedAt?: string): GistSyncP
       enabled: skill.enabled,
       name: skill.name,
       content: skill.content
-    }
+    },
+    ...(gphotos.webAppUrl
+      ? {
+          googlePhotos: {
+            enabled: gphotos.enabled,
+            webAppUrl: gphotos.webAppUrl,
+            albumTitle: gphotos.albumTitle,
+            secretKey: gphotos.secretKey
+          }
+        }
+      : {})
   };
 }
 
@@ -403,6 +421,12 @@ export function mergeStatesSmart(local: AppState, remotePayload: GistSyncPayload
     saveBaristaSkillConfig(remotePayload.baristaSkill);
   }
 
+  // 구글 포토 웹앱 설정도 비어있거나 클라우드가 더 최신이면 자동 동기화 (PC -> 모바일 자동 적용)
+  const localGPhotos = getGooglePhotosConfig();
+  if (remotePayload.googlePhotos?.webAppUrl && (remoteNewer || !localGPhotos.webAppUrl)) {
+    saveGooglePhotosConfig(remotePayload.googlePhotos);
+  }
+
   const nextBeanId = mergedBeans.some((b) => b.id === local.session.beanId)
     ? local.session.beanId
     : mergedBeans[0]?.id || local.session.beanId;
@@ -432,6 +456,9 @@ export function mergeStatesSmart(local: AppState, remotePayload: GistSyncPayload
 export function applyRemotePayloadFull(local: AppState, remotePayload: GistSyncPayload): AppState {
   if (remotePayload.baristaSkill?.content) {
     saveBaristaSkillConfig(remotePayload.baristaSkill);
+  }
+  if (remotePayload.googlePhotos?.webAppUrl) {
+    saveGooglePhotosConfig(remotePayload.googlePhotos);
   }
   const migrated = mergeAndMigrateState({
     ...local,

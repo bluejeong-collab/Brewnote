@@ -257,6 +257,37 @@ export async function uploadPhotoToGooglePhotos(params: {
   }
 }
 
+export async function createSampleTestPhotoBase64(): Promise<string> {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 420;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('캔버스를 생성하지 못했습니다.');
+
+  ctx.fillStyle = '#121216';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.strokeStyle = '#E03E36';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(18, 18, canvas.width - 36, canvas.height - 36);
+
+  ctx.fillStyle = '#F5F5F3';
+  ctx.font = 'bold 34px sans-serif';
+  ctx.fillText('BREWNOTE', 48, 100);
+
+  ctx.fillStyle = '#E03E36';
+  ctx.font = 'bold 22px sans-serif';
+  ctx.fillText('Google Photos 자동 업로드 테스트', 48, 148);
+
+  ctx.fillStyle = '#B4B4BE';
+  ctx.font = '18px sans-serif';
+  ctx.fillText(`업로드 시각: ${new Date().toLocaleString('ko-KR')}`, 48, 210);
+  ctx.fillText('이 이미지가 앨범에 보이면 연동이 완벽히 완료된 것입니다.', 48, 250);
+
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+  return extractBase64FromDataUrl(dataUrl);
+}
+
 export const GOOGLE_APPS_SCRIPT_MANIFEST = `{
   "timeZone": "Asia/Seoul",
   "dependencies": {},
@@ -367,9 +398,10 @@ function doPost(e) {
       const bytes = Utilities.base64Decode(cleanB64);
       const mimeType = body.mimeType || 'image/jpeg';
       const safeFileName = String(body.fileName || ('brewnote_' + Date.now() + '.jpg')).replace(/[^a-zA-Z0-9._-]/g, '_');
-      const blob = Utilities.newBlob(bytes, mimeType, safeFileName);
+      // UrlFetchApp이 Content-Type 헤더를 image/jpeg로 덮어쓰지 않도록 application/octet-stream Blob으로 생성
+      const rawBlob = Utilities.newBlob(bytes, 'application/octet-stream', safeFileName);
 
-      // Step 1: Raw 바이트 업로드 (반드시 Blob 객체 자체를 payload로 전달해야 정상 이미지 바이너리가 전송됨)
+      // Step 1: Raw 바이트 업로드 -> uploadToken 획득
       const upResp = UrlFetchApp.fetch('https://photoslibrary.googleapis.com/v1/uploads', {
         method: 'post',
         contentType: 'application/octet-stream',
@@ -379,7 +411,7 @@ function doPost(e) {
           'X-Goog-Upload-File-Name': safeFileName,
           'X-Goog-Upload-Protocol': 'raw'
         },
-        payload: blob,
+        payload: rawBlob,
         muteHttpExceptions: true
       });
       if (upResp.getResponseCode() !== 200) {

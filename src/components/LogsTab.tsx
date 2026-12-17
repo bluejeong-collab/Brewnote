@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useBrew } from '../context/BrewContext';
 import { fmtTime } from '../utils/brewCalc';
 import { isGooglePhotosReady } from '../utils/googlePhotos';
-import { IconCloud, IconExternalLink, IconUpload } from './Icons';
+import { IconCloud, IconExternalLink, IconSettings, IconUpload } from './Icons';
 
 const FEEDBACK_LABEL: Record<string, string> = {
   under: '시고 밍밍함',
@@ -14,7 +14,7 @@ const FEEDBACK_LABEL: Record<string, string> = {
 };
 
 export const LogsTab: React.FC = () => {
-  const { state, setModal, deleteLog, uploadLogPhotoToGoogle, uploadingPhotoLogId } = useBrew();
+  const { state, setModal, setTab, deleteLog, uploadLogPhotoToGoogle, uploadingPhotoLogId } = useBrew();
   const [filter, setFilter] = useState<'all' | 'drip' | 'espresso'>('all');
   const gphotosReady = isGooglePhotosReady();
 
@@ -173,16 +173,30 @@ export const LogsTab: React.FC = () => {
                         )}
                       </div>
                     ) : gphotosReady ? (
+                      <div className="space-y-1 w-full">
+                        {log.googlePhotoError && (
+                          <div className="text-xs" style={{ color: 'var(--bn-warn)' }}>
+                            ✕ 업로드 실패 원인: {log.googlePhotoError}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void uploadLogPhotoToGoogle(log.id)}
+                          className="bn-btn-ghost px-2.5 py-1 text-xs font-semibold"
+                        >
+                          <IconUpload size={12} />
+                          <span>구글 포토 앨범에 올리기</span>
+                        </button>
+                      </div>
+                    ) : (
                       <button
                         type="button"
-                        onClick={() => void uploadLogPhotoToGoogle(log.id)}
-                        className="bn-btn-ghost px-2.5 py-1 text-xs font-semibold"
+                        onClick={() => setTab('settings')}
+                        className="bn-btn-ghost px-2.5 py-1 text-xs text-[#b4b4be]"
                       >
-                        <IconUpload size={12} />
-                        <span>구글 포토 앨범에 올리기</span>
+                        <IconSettings size={12} />
+                        <span>이 기기에 구글 포토 URL 미연결 · 설정에서 연결하기 →</span>
                       </button>
-                    ) : (
-                      <span />
                     )}
                   </div>
                 </div>

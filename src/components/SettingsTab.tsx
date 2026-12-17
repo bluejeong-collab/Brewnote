@@ -27,9 +27,11 @@ import {
   GOOGLE_APPS_SCRIPT_CODE,
   GOOGLE_APPS_SCRIPT_MANIFEST,
   clearGooglePhotosConfig,
+  createSampleTestPhotoBase64,
   getGooglePhotosConfig,
   saveGooglePhotosConfig,
-  testGooglePhotosConnection
+  testGooglePhotosConnection,
+  uploadPhotoToGooglePhotos
 } from '../utils/googlePhotos';
 import {
   IconArrowUpDown,
@@ -116,7 +118,8 @@ export const SettingsTab: React.FC = () => {
   const [gphotosSecret, setGphotosSecret] = useState<string>(initialGPhotos.secretKey);
   const [gphotosLastAt, setGphotosLastAt] = useState<string>(initialGPhotos.lastUploadAt);
   const [testingGphotos, setTestingGphotos] = useState<boolean>(false);
-  const [gphotosMsg, setGphotosMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [uploadingSamplePhoto, setUploadingSamplePhoto] = useState<boolean>(false);
+  const [gphotosMsg, setGphotosMsg] = useState<{ ok: boolean; text: string; url?: string } | null>(null);
   const [gphotosGuideOpen, setGphotosGuideOpen] = useState<boolean>(false);
 
   useEffect(() => {
@@ -138,6 +141,13 @@ export const SettingsTab: React.FC = () => {
     setSkillName(latest.name);
     setSkillContent(latest.content);
     setSkillCustomized(latest.isCustomized);
+
+    const latestGPhotos = getGooglePhotosConfig();
+    setGphotosEnabled(latestGPhotos.enabled);
+    setGphotosUrl(latestGPhotos.webAppUrl);
+    setGphotosAlbum(latestGPhotos.albumTitle);
+    setGphotosSecret(latestGPhotos.secretKey);
+    setGphotosLastAt(latestGPhotos.lastUploadAt);
   }, [skillSyncRevision]);
 
   const handleConnectGist = async () => {
@@ -228,7 +238,59 @@ export const SettingsTab: React.FC = () => {
     setTestingGphotos(false);
     setGphotosMsg({ ok: res.ok, text: res.message });
     if (res.ok) {
+      markLocalStateUpdated();
+      scheduleAutoSync();
       showToast(`구글 포토 "${res.albumTitle || cleanAlbum}" 앨범 연결 완료`);
+    }
+  };
+
+  const handleTestSamplePhotoUpload = async () => {
+    const cleanUrl = gphotosUrl.trim();
+    const cleanAlbum = gphotosAlbum.trim() || 'BREWNOTE 추출 기록';
+    if (!cleanUrl) {
+      showToast('먼저 Google Apps Script 웹 앱 URL을 입력해 주세요');
+      return;
+    }
+    setUploadingSamplePhoto(true);
+    setGphotosMsg(null);
+    saveGooglePhotosConfig({
+      enabled: true,
+      webAppUrl: cleanUrl,
+      albumTitle: cleanAlbum,
+      secretKey: gphotosSecret.trim()
+    });
+    try {
+      const sampleBase64 = await createSampleTestPhotoBase64();
+      const res = await uploadPhotoToGooglePhotos({
+        imageBase64OrDataUrl: sampleBase64,
+        fileName: `brewnote_test_${Date.now()}.jpg`,
+        description: `[BREWNOTE 연동 테스트] ${new Date().toLocaleString('ko-KR')}`,
+        albumTitle: cleanAlbum
+      });
+      if (res.ok) {
+        const latest = getGooglePhotosConfig();
+        setGphotosLastAt(latest.lastUploadAt);
+        markLocalStateUpdated();
+        scheduleAutoSync();
+        setGphotosMsg({
+          ok: true,
+          text: `✓ 실제 테스트 이미지 업로드 성공! 구글 포토 "${res.albumTitle || cleanAlbum}" 앨범을 새로고침해 확인해 보세요.`,
+          url: res.productUrl
+        });
+        showToast('테스트 사진 업로드 성공!');
+      } else {
+        setGphotosMsg({
+          ok: false,
+          text: `✕ 사진 업로드 실패 원인: ${res.error || '알 수 없는 오류'}`
+        });
+      }
+    } catch (err) {
+      setGphotosMsg({
+        ok: false,
+        text: `✕ ${err instanceof Error ? err.message : '테스트 이미지 생성 오류'}`
+      });
+    } finally {
+      setUploadingSamplePhoto(false);
     }
   };
 
@@ -680,11 +742,20 @@ export const SettingsTab: React.FC = () => {
             />
             <button
               type="button"
-              disabled={testingGphotos}
+              disabled={testingGphotos || uploadingSamplePhoto}
               onClick={() => void handleSaveAndTestGooglePhotos()}
               className="bn-btn-accent px-4 py-2 text-xs font-bold"
             >
-              {testingGphotos ? '연결 · 앨범 확인 중...' : '연결 테스트 · 앨범 저장'}
+              {testingGphotos ? '연결 · 앨범 확인 중...' : '1. 연결 · 앨범 저장'}
+            </button>
+            <button
+              type="button"
+              disabled={testingGphotos || uploadingSamplePhoto}
+              onClick={() => void handleTestSamplePhotoUpload()}
+              className="bn-btn-ghost px-3.5 py-2 text-xs font-bold"
+            >
+              <IconUpload size={13} />
+              <span>{uploadingSamplePhoto ? '테스트 사진 전송 중...' : '2. 테스트 사진 올려보기'}</span>
             </button>
             {gphotosUrl.trim() && (
               <button
@@ -708,10 +779,22 @@ export const SettingsTab: React.FC = () => {
 
         {gphotosMsg && (
           <div
-            className="text-xs font-medium"
+            className="text-xs font-medium space-y-1"
             style={{ color: gphotosMsg.ok ? 'var(--bn-sage)' : 'var(--bn-warn)' }}
           >
-            {gphotosMsg.text}
+            <div>{gphotosMsg.text}</div>
+            {gphotosMsg.url && (
+              <div>
+                <a
+                  href={gphotosMsg.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-bold text-[#f5f5f3]"
+                >
+                  ↗ 업로드된 구글 포토 사진 바로 열기
+                </a>
+              </div>
+            )}
           </div>
         )}
 

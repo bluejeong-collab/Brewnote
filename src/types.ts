@@ -197,6 +197,7 @@ export interface BrewLog {
   googlePhotoUploaded?: boolean;
   googlePhotoAlbum?: string;
   googlePhotoUrl?: string;
+  googlePhotoError?: string;
 }
 
 export interface UserPrefs {
