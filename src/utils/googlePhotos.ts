@@ -281,12 +281,16 @@ function jsonOut(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
-function ensureAlbumId(albumTitle, token) {
+function ensureAlbumId(albumTitle, token, forceRefresh) {
   const title = (albumTitle || 'BREWNOTE 추출 기록').trim();
   const props = PropertiesService.getScriptProperties();
   const cacheKey = 'ALBUM_ID_' + title;
-  const cached = props.getProperty(cacheKey);
-  if (cached) return cached;
+  if (forceRefresh) {
+    props.deleteProperty(cacheKey);
+  } else {
+    const cached = props.getProperty(cacheKey);
+    if (cached) return cached;
+  }
 
   // 1. 이 앱이 생성한 기존 앨범 목록 조회
   const listResp = UrlFetchApp.fetch('https://photoslibrary.googleapis.com/v1/albums?pageSize=50', {
@@ -321,6 +325,27 @@ function ensureAlbumId(albumTitle, token) {
   return created.id;
 }
 
+function callBatchCreate(albumId, token, fileName, uploadToken, description) {
+  return UrlFetchApp.fetch('https://photoslibrary.googleapis.com/v1/mediaItems:batchCreate', {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + token },
+    payload: JSON.stringify({
+      albumId: albumId,
+      newMediaItems: [
+        {
+          description: String(description || '').slice(0, 950),
+          simpleMediaItem: {
+            fileName: fileName,
+            uploadToken: uploadToken
+          }
+        }
+      ]
+    }),
+    muteHttpExceptions: true
+  });
+}
+
 function doPost(e) {
   try {
     const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
@@ -332,27 +357,29 @@ function doPost(e) {
     const albumTitle = (body.albumTitle || 'BREWNOTE 추출 기록').trim();
 
     if (body.action === 'ping') {
-      const albumId = ensureAlbumId(albumTitle, token);
+      const albumId = ensureAlbumId(albumTitle, token, false);
       return jsonOut({ ok: true, albumTitle: albumTitle, albumId: albumId });
     }
 
     if (body.action === 'upload') {
-      const albumId = ensureAlbumId(albumTitle, token);
-      const bytes = Utilities.base64Decode(body.imageBase64);
+      let albumId = ensureAlbumId(albumTitle, token, false);
+      const cleanB64 = String(body.imageBase64 || '').replace(/^data:[^;]+;base64,/, '');
+      const bytes = Utilities.base64Decode(cleanB64);
       const mimeType = body.mimeType || 'image/jpeg';
-      const fileName = body.fileName || ('brewnote_' + Date.now() + '.jpg');
-      const blob = Utilities.newBlob(bytes, mimeType, fileName);
+      const safeFileName = String(body.fileName || ('brewnote_' + Date.now() + '.jpg')).replace(/[^a-zA-Z0-9._-]/g, '_');
+      const blob = Utilities.newBlob(bytes, mimeType, safeFileName);
 
-      // Step 1: Raw 바이트 업로드 -> uploadToken 획득
+      // Step 1: Raw 바이트 업로드 (반드시 Blob 객체 자체를 payload로 전달해야 정상 이미지 바이너리가 전송됨)
       const upResp = UrlFetchApp.fetch('https://photoslibrary.googleapis.com/v1/uploads', {
         method: 'post',
         contentType: 'application/octet-stream',
         headers: {
           Authorization: 'Bearer ' + token,
           'X-Goog-Upload-Content-Type': mimeType,
+          'X-Goog-Upload-File-Name': safeFileName,
           'X-Goog-Upload-Protocol': 'raw'
         },
-        payload: blob.getBytes(),
+        payload: blob,
         muteHttpExceptions: true
       });
       if (upResp.getResponseCode() !== 200) {
@@ -360,36 +387,34 @@ function doPost(e) {
       }
       const uploadToken = upResp.getContentText().trim();
 
-      // Step 2: 미디어 아이템 생성 및 지정 앨범에 추가
-      const batchResp = UrlFetchApp.fetch('https://photoslibrary.googleapis.com/v1/mediaItems:batchCreate', {
-        method: 'post',
-        contentType: 'application/json',
-        headers: { Authorization: 'Bearer ' + token },
-        payload: JSON.stringify({
-          albumId: albumId,
-          newMediaItems: [
-            {
-              description: String(body.description || '').slice(0, 950),
-              simpleMediaItem: {
-                fileName: fileName,
-                uploadToken: uploadToken
-              }
-            }
-          ]
-        }),
-        muteHttpExceptions: true
-      });
+      // Step 2: 미디어 아이템 생성 및 지정 앨범에 추가 (삭제된 앨범 캐시일 경우 1회 자동 갱신)
+      let batchResp = callBatchCreate(albumId, token, safeFileName, uploadToken, body.description);
+      if (batchResp.getResponseCode() !== 200) {
+        albumId = ensureAlbumId(albumTitle, token, true);
+        batchResp = callBatchCreate(albumId, token, safeFileName, uploadToken, body.description);
+      }
       if (batchResp.getResponseCode() !== 200) {
         return jsonOut({ ok: false, error: '앨범 등록 실패: ' + batchResp.getContentText() });
       }
+
       const batchJson = JSON.parse(batchResp.getContentText() || '{}');
       const first = (batchJson.newMediaItemResults && batchJson.newMediaItemResults[0]) || {};
+      const status = first.status || {};
       const item = first.mediaItem || {};
+
+      // batchCreate는 개별 아이템 실패 시에도 HTTP 200을 반환하므로 내부 status.code 및 mediaItem.id를 반드시 검증
+      if ((status.code && status.code !== 0) || !item.id) {
+        return jsonOut({
+          ok: false,
+          error: '구글 포토 이미지 등록 실패: ' + (status.message || JSON.stringify(first))
+        });
+      }
+
       return jsonOut({
         ok: true,
         albumTitle: albumTitle,
         albumId: albumId,
-        mediaItemId: item.id || '',
+        mediaItemId: item.id,
         productUrl: item.productUrl || ''
       });
     }

@@ -162,6 +162,15 @@ export const LogsTab: React.FC = () => {
                             <IconExternalLink size={11} />
                           </a>
                         )}
+                        {gphotosReady && (
+                          <button
+                            type="button"
+                            onClick={() => void uploadLogPhotoToGoogle(log.id)}
+                            className="text-[#8e8e98] hover:text-[#f5f5f3] underline cursor-pointer"
+                          >
+                            재업로드
+                          </button>
+                        )}
                       </div>
                     ) : gphotosReady ? (
                       <button

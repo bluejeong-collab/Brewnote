@@ -134,6 +134,14 @@ export function mergeAndMigrateState(parsed: Partial<AppState> | null | undefine
   });
 
   // 기존 초기 스냅샷에서 중강배전 과테말라가 94°C로 고정되어 있던 경우 적정 수온으로 자동 보정
+  merged.logs = (merged.logs || base.logs).map((l) => {
+    // productUrl 없이 업로드 완료로 잘못 표기된 초기 기록은 재업로드 버튼이 보이도록 복원
+    if (l.googlePhotoUploaded && !l.googlePhotoUrl) {
+      return { ...l, googlePhotoUploaded: false };
+    }
+    return l;
+  });
+
   const activeBean = merged.beans.find((b) => b.id === merged.session.beanId) || merged.beans[0];
   if (
     activeBean &&
