@@ -20,6 +20,7 @@ import {
   saveAutoAiRecipeEnabled,
   saveGeminiApiKey
 } from '../utils/geminiVision';
+import { markLocalStateUpdated } from '../utils/gistSync';
 import type { BrewStep, SimMode } from '../types';
 import {
   IconArrowUpDown,
@@ -148,7 +149,9 @@ export const BrewTab: React.FC = () => {
     toggleIced,
     toggleEyCalc,
     setTdsPercent,
-    finishBrew
+    finishBrew,
+    skillSyncRevision,
+    scheduleAutoSync
   } = useBrew();
 
   const [showAllBeans, setShowAllBeans] = useState(false);
@@ -172,10 +175,10 @@ export const BrewTab: React.FC = () => {
   const autoNavTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    return () => {
-      if (autoNavTimerRef.current) window.clearTimeout(autoNavTimerRef.current);
-    };
-  }, []);
+    if (skillSyncRevision === 0) return;
+    setAutoAiEnabled(getAutoAiRecipeEnabled());
+    setKeyVersion((v) => v + 1);
+  }, [skillSyncRevision]);
 
   const isUnfolded = useIsUnfolded(state.simMode);
   const step: BrewStep = state.brewStep || 1;
@@ -390,10 +393,18 @@ export const BrewTab: React.FC = () => {
 
   const handleGenerateAiRecipe = () => runGenerateAiRecipe(true);
 
+  useEffect(() => {
+    return () => {
+      if (autoNavTimerRef.current) window.clearTimeout(autoNavTimerRef.current);
+    };
+  }, []);
+
   const handleToggleAutoAi = () => {
     const next = !autoAiEnabled;
     setAutoAiEnabled(next);
     saveAutoAiRecipeEnabled(next);
+    markLocalStateUpdated();
+    scheduleAutoSync();
     if (next) {
       lastAutoAiContextRef.current = '';
     }
@@ -411,6 +422,8 @@ export const BrewTab: React.FC = () => {
       return;
     }
     saveGeminiApiKey(clean);
+    markLocalStateUpdated();
+    scheduleAutoSync();
     setInlineApiKey('');
     setKeyVersion((v) => v + 1);
     lastAutoAiContextRef.current = '';

@@ -46,6 +46,11 @@ import {
   pushStateToGist,
   saveGistSyncConfig
 } from '../utils/gistSync';
+import {
+  getAutoAiRecipeEnabled,
+  getSavedGeminiApiKey,
+  getSavedGeminiModel
+} from '../utils/geminiVision';
 
 export type GistSyncStatus = 'idle' | 'syncing' | 'ok' | 'error';
 export type GistSyncMode = 'smart' | 'push' | 'pull';
@@ -504,6 +509,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setGistId(cfg.gistId);
     setGistAutoSync(cfg.autoSync);
     setLastSyncAt(cfg.lastSyncAt);
+    setSkillSyncRevision((r) => r + 1);
     if (!cfg.token) {
       setSyncStatus('idle');
       setSyncError(null);
@@ -595,6 +601,11 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
           (currentGPhotos?.webAppUrl !== pulled.payload.googlePhotos?.webAppUrl ||
             currentGPhotos?.albumTitle !== pulled.payload.googlePhotos?.albumTitle ||
             currentGPhotos?.enabled !== pulled.payload.googlePhotos?.enabled);
+        const localGemKeyNow = getSavedGeminiApiKey();
+        const geminiChangedFromRemote =
+          (Boolean(localGemKeyNow) && localGemKeyNow !== (pulled.payload.geminiConfig?.decryptedApiKey || '')) ||
+          getSavedGeminiModel() !== (pulled.payload.geminiConfig?.model || '') ||
+          getAutoAiRecipeEnabled() !== Boolean(pulled.payload.geminiConfig?.autoAiRecipe);
 
         if (mergedFp !== localFp) {
           saveState(merged);
@@ -603,7 +614,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         setSkillSyncRevision((r) => r + 1);
 
-        if (mergedFp !== remoteFp || skillChangedFromRemote || gphotosChangedFromRemote) {
+        if (mergedFp !== remoteFp || skillChangedFromRemote || gphotosChangedFromRemote || geminiChangedFromRemote) {
           const pushed = await pushStateToGist(merged, cfg.token, pulled.gistId);
           setGistId(pushed.gistId);
           setLastSyncAt(pushed.updatedAt);

@@ -9,6 +9,7 @@ import { LogsTab } from './components/LogsTab';
 import { SettingsTab } from './components/SettingsTab';
 import { Modals } from './components/Modals';
 import { computeCustomAccentTokens } from './utils/color';
+import { applyDevicePairingCode, extractPairingCodeFromInput } from './utils/gistSync';
 
 const FONT_ROOT_PX: Record<'normal' | 'large' | 'xlarge', string> = {
   normal: '16.5px',
@@ -17,11 +18,34 @@ const FONT_ROOT_PX: Record<'normal' | 'large' | 'xlarge', string> = {
 };
 
 const AppShell: React.FC = () => {
-  const { state, toast, setModal } = useBrew();
+  const { state, toast, setModal, showToast, refreshGistConfig, syncWithGist } = useBrew();
 
   useEffect(() => {
     document.documentElement.style.fontSize = FONT_ROOT_PX[state.fontSize] || '16.5px';
   }, [state.fontSize]);
+
+  useEffect(() => {
+    const consumePairingHash = () => {
+      const code = extractPairingCodeFromInput(window.location.hash);
+      if (!code) return;
+      const res = applyDevicePairingCode(code);
+      const cleanUrl = window.location.pathname + window.location.search;
+      window.history.replaceState({}, '', cleanUrl);
+      if (res.ok) {
+        refreshGistConfig();
+        showToast(`✓ 기기 연결 완료 (${res.appliedParts.join(' · ')})`);
+        if (res.hasGistToken) {
+          void syncWithGist('smart', false);
+        }
+      } else if (res.error) {
+        showToast(res.error);
+      }
+    };
+
+    consumePairingHash();
+    window.addEventListener('hashchange', consumePairingHash);
+    return () => window.removeEventListener('hashchange', consumePairingHash);
+  }, [refreshGistConfig, showToast, syncWithGist]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

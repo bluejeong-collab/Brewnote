@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import QRCode from 'qrcode';
 import { useBrew } from '../context/BrewContext';
 import { ACCENT_PRESETS, CURATED_PALETTE_SWATCHES } from '../data/defaults';
 import { computeCustomAccentTokens, normalizeHex } from '../utils/color';
@@ -17,7 +18,10 @@ import {
 } from '../utils/baristaSkill';
 import {
   GIST_TOKEN_CREATE_URL,
+  applyDevicePairingCode,
+  buildDevicePairingUrl,
   clearGistSyncConfig,
+  extractPairingCodeFromInput,
   getGistSyncConfig,
   markLocalStateUpdated,
   saveGistSyncConfig,
@@ -109,6 +113,9 @@ export const SettingsTab: React.FC = () => {
   const [testingGist, setTestingGist] = useState(false);
   const [gistMsg, setGistMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [gistAdvancedOpen, setGistAdvancedOpen] = useState(false);
+  const [pairingOpen, setPairingOpen] = useState(false);
+  const [pairingUrl, setPairingUrl] = useState('');
+  const [pairingQrSvg, setPairingQrSvg] = useState('');
 
   // Google Photos Auto-Upload states
   const initialGPhotos = getGooglePhotosConfig();
@@ -148,14 +155,81 @@ export const SettingsTab: React.FC = () => {
     setGphotosAlbum(latestGPhotos.albumTitle);
     setGphotosSecret(latestGPhotos.secretKey);
     setGphotosLastAt(latestGPhotos.lastUploadAt);
+
+    const latestGist = getGistSyncConfig();
+    setGistTokenInput(latestGist.token);
+    setGistIdInput(latestGist.gistId);
+
+    const latestGemKey = getSavedGeminiApiKey();
+    setApiKeyInput(latestGemKey);
+    setSavedKeyExists(Boolean(latestGemKey));
+    setSelectedModel(getSavedGeminiModel());
   }, [skillSyncRevision]);
+
+  const refreshPairingBundle = async () => {
+    const url = buildDevicePairingUrl();
+    setPairingUrl(url);
+    try {
+      const svg = await QRCode.toString(url, {
+        type: 'svg',
+        margin: 1,
+        width: 180,
+        color: {
+          dark: '#111115',
+          light: '#FFFFFF'
+        }
+      });
+      setPairingQrSvg(svg);
+    } catch {
+      setPairingQrSvg('');
+    }
+  };
+
+  const handleTogglePairingPanel = () => {
+    const next = !pairingOpen;
+    setPairingOpen(next);
+    if (next) {
+      void refreshPairingBundle();
+    }
+  };
 
   const handleConnectGist = async () => {
     const cleanToken = gistTokenInput.trim();
     if (!cleanToken) {
-      showToast('GitHub 개인 토큰(PAT)을 입력해 주세요');
+      showToast('GitHub 개인 토큰(PAT) 또는 기기 연결 링크를 입력해 주세요');
       return;
     }
+
+    // 다른 기기에서 복사한 #pair=... 기기 연결 링크를 붙여넣은 경우 토큰·Gemini·구글포토를 한 번에 복원
+    const pairingCode = extractPairingCodeFromInput(cleanToken);
+    if (pairingCode) {
+      const paired = applyDevicePairingCode(pairingCode);
+      if (!paired.ok) {
+        setGistMsg({ ok: false, text: `✕ ${paired.error || '연결 링크 오류'}` });
+        return;
+      }
+      refreshGistConfig();
+      if (paired.hasGistToken) {
+        setTestingGist(true);
+        const synced = await syncWithGist('smart', true);
+        setTestingGist(false);
+        refreshGistConfig();
+        setGistMsg({
+          ok: true,
+          text: synced
+            ? `✓ 기기 연결 링크로 (${paired.appliedParts.join(' · ')}) 복원 및 클라우드 데이터 병합을 완료했습니다.`
+            : `✓ (${paired.appliedParts.join(' · ')}) 설정이 자동 입력되었습니다.`
+        });
+      } else {
+        setGistMsg({
+          ok: true,
+          text: `✓ (${paired.appliedParts.join(' · ')}) 설정이 복원되었습니다.`
+        });
+      }
+      showToast('기기 연결 설정이 적용되었습니다');
+      return;
+    }
+
     setTestingGist(true);
     setGistMsg(null);
     const res = await verifyAndDiscoverGist(cleanToken, gistIdInput.trim());
@@ -303,6 +377,8 @@ export const SettingsTab: React.FC = () => {
       secretKey: gphotosSecret
     });
     setGphotosEnabled(saved.enabled);
+    markLocalStateUpdated();
+    scheduleAutoSync();
     showToast(
       next
         ? `구글 포토(${saved.albumTitle}) 자동 업로드 ON`
@@ -394,12 +470,17 @@ export const SettingsTab: React.FC = () => {
     saveGeminiModel(selectedModel);
     setSavedKeyExists(Boolean(clean));
     setKeyTestMsg(null);
-    showToast(clean ? 'Gemini API 키와 모델을 저장했습니다' : '저장된 Gemini API 키를 삭제했습니다');
+    markLocalStateUpdated();
+    scheduleAutoSync();
+    if (pairingOpen) void refreshPairingBundle();
+    showToast(clean ? 'Gemini API 키와 모델을 저장했습니다 (클라우드 암호화 동기화됨)' : '저장된 Gemini API 키를 삭제했습니다');
   };
 
   const handleModelChange = (nextModel: string) => {
     setSelectedModel(nextModel);
     saveGeminiModel(nextModel);
+    markLocalStateUpdated();
+    scheduleAutoSync();
     showToast(nextModel === 'auto' ? 'Gemini 모델을 자동 선택으로 변경했습니다' : `Gemini 모델을 ${nextModel}로 변경했습니다`);
   };
 
@@ -420,6 +501,9 @@ export const SettingsTab: React.FC = () => {
       saveGeminiApiKey(clean);
       saveGeminiModel(selectedModel);
       setSavedKeyExists(true);
+      markLocalStateUpdated();
+      scheduleAutoSync();
+      if (pairingOpen) void refreshPairingBundle();
       const bypassNote =
         res.skippedBusy && res.skippedBusy.length > 0
           ? ` (혼잡 모델 ${res.skippedBusy[0]} 자동 우회)`
@@ -505,10 +589,10 @@ export const SettingsTab: React.FC = () => {
               </span>
             </div>
             <p className="text-sm text-[#8e8e98] mt-1 leading-relaxed">
-              PC와 핸드폰(갤럭시 Z 폴드8)에서 <strong>같은 GitHub 토큰</strong>만 입력하면 본인 계정의 <strong>비공개(Secret) Gist</strong>를 자동 탐색해 원두·장비·레시피·추출 기록·설정·AI 바리스타 스킬을 자동 동기화합니다.
+              원두·장비·레시피·추출 기록뿐 아니라 <strong>설정 화면의 모든 항목(Gemini API 키 암호화·구글 포토 앨범·바리스타 스킬·테마·글자 크기)</strong>을 비공개(Secret) Gist로 자동 동기화합니다.
             </p>
-            <p className="text-xs text-[#6f6f7b] mt-1">
-              ※ GitHub 토큰과 Gemini API 키는 이 기기 브라우저에만 저장되며 클라우드 Gist에는 절대 올라가지 않습니다.
+            <p className="text-xs text-[#9a9aa6] mt-1">
+              ※ 한 번만 복사 가능한 GitHub 토큰도 아래 <strong>[토큰 복사]</strong> 또는 <strong>[모바일 · 다른 브라우저 QR/링크 연결]</strong>로 재발급 없이 언제든 다른 브라우저·핸드폰에 그대로 복제할 수 있습니다.
             </p>
           </div>
           <a
@@ -521,24 +605,36 @@ export const SettingsTab: React.FC = () => {
           </a>
         </div>
 
-        {/* Token Input Row */}
+        {/* Token Input Row with Copy Button */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[200px]">
+          <div className="relative flex-1 min-w-[220px]">
             <input
               type={showGistToken ? 'text' : 'password'}
               value={gistTokenInput}
               onChange={(e) => setGistTokenInput(e.target.value)}
-              placeholder="ghp_... (gist 권한 토큰)"
+              placeholder="ghp_... 토큰 또는 다른 기기의 연결 링크(#pair=...) 붙여넣기"
               autoComplete="off"
-              className="bn-input w-full px-3 py-2.5 pr-12 text-sm font-mono"
+              className="bn-input w-full px-3 py-2.5 pr-24 text-sm font-mono"
             />
-            <button
-              type="button"
-              onClick={() => setShowGistToken((v) => !v)}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-[#9a9aa6] hover:text-[#f5f5f3] px-1.5 py-1 cursor-pointer"
-            >
-              {showGistToken ? '숨김' : '보기'}
-            </button>
+            <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+              {gistTokenInput.trim() && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyText(gistTokenInput.trim(), '저장된 GitHub 토큰')}
+                  className="text-xs text-[#d4d4dc] hover:text-[#ffffff] px-1.5 py-1 cursor-pointer font-semibold"
+                  title="현재 저장된 토큰 복사하기"
+                >
+                  복사
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowGistToken((v) => !v)}
+                className="text-xs text-[#9a9aa6] hover:text-[#f5f5f3] px-1.5 py-1 cursor-pointer"
+              >
+                {showGistToken ? '숨김' : '보기'}
+              </button>
+            </div>
           </div>
           <button
             type="button"
@@ -549,6 +645,80 @@ export const SettingsTab: React.FC = () => {
             {testingGist ? '연결 확인 중...' : '연결 테스트 · 저장'}
           </button>
         </div>
+
+        {/* One-Tap Cross-Browser & Mobile Pairing (QR Code + Secret Link) */}
+        {(gistConnected || savedKeyExists || Boolean(gphotosUrl.trim())) && (
+          <div className="bn-subcard p-3.5 space-y-3" style={{ borderLeft: '2px solid var(--bn-accent)' }}>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#f5f5f3]">
+                  모바일 · 다른 브라우저 3초 연결 (토큰 재입력 불필요)
+                </div>
+                <div className="text-xs text-[#8e8e98] mt-0.5">
+                  현재 브라우저의 클라우드 토큰 · Gemini API 키 · 구글 포토 설정을 QR 스캔이나 링크 1개로 그대로 옮깁니다.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleTogglePairingPanel}
+                className={`px-3 py-1.5 text-xs font-bold shrink-0 ${pairingOpen ? 'bn-btn-ghost' : 'bn-btn-accent'}`}
+              >
+                {pairingOpen ? 'QR · 링크 닫기 ▲' : 'QR · 연결 링크 열기 ▼'}
+              </button>
+            </div>
+
+            {pairingOpen && (
+              <div className="pt-2 border-t border-white/[0.08] flex flex-col sm:flex-row items-center gap-4">
+                {pairingQrSvg && (
+                  <div
+                    className="p-2 bg-white rounded shrink-0 w-[164px] h-[164px] flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"
+                    dangerouslySetInnerHTML={{ __html: pairingQrSvg }}
+                  />
+                )}
+                <div className="flex-1 space-y-2.5 text-xs text-[#b4b4be] min-w-0 w-full">
+                  <div className="leading-relaxed">
+                    1. <strong>모바일 연결</strong>: 핸드폰 카메라로 왼쪽 <strong>QR 코드</strong>를 찍어 열면 토큰·Gemini·구글 포토·데이터가 즉시 동기화됩니다.
+                    <br />
+                    2. <strong>다른 브라우저 / 카톡 전송</strong>: 아래 <strong>[통합 연결 링크 복사]</strong>를 눌러 다른 브라우저 주소창에 열거나(또는 위 토큰 칸에 붙여넣기) 바로 연결하세요.
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const latestUrl = buildDevicePairingUrl();
+                        setPairingUrl(latestUrl);
+                        void handleCopyText(latestUrl, '기기 통합 연결 링크');
+                      }}
+                      className="bn-btn-accent px-3.5 py-2 text-xs font-bold"
+                    >
+                      <IconClipboard size={13} />
+                      <span>통합 연결 링크 복사</span>
+                    </button>
+                    {gistTokenInput.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyText(gistTokenInput.trim(), '저장된 GitHub 토큰')}
+                        className="bn-btn-ghost px-3 py-2 text-xs font-semibold"
+                      >
+                        <IconClipboard size={13} />
+                        <span>토큰 값만 복사</span>
+                      </button>
+                    )}
+                  </div>
+                  {pairingUrl && (
+                    <input
+                      type="text"
+                      readOnly
+                      value={pairingUrl}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="bn-input w-full px-2.5 py-1.5 text-[11px] font-mono text-[#9a9aa6]"
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {(gistMsg || syncError) && (
           <div
@@ -1079,7 +1249,7 @@ export const SettingsTab: React.FC = () => {
               </span>
             </div>
             <p className="text-sm text-[#8e8e98] mt-1 leading-relaxed">
-              원두 봉투·쇼핑몰 캡처 자동 분석과 <strong>3단계 실시간 맞춤 레시피 생성</strong>에 사용됩니다. 키는 이 기기 브라우저에만 저장되며 JSON 백업에는 포함되지 않습니다.
+              원두 봉투·쇼핑몰 캡처 자동 분석과 <strong>04단계 실시간 맞춤 레시피 생성</strong>에 사용됩니다. 클라우드 동기화 연결 시 API 키가 AES-GCM으로 암호화되어 내 모바일·다른 브라우저에도 자동 동기화됩니다.
             </p>
           </div>
           <a

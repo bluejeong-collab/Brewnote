@@ -1,5 +1,13 @@
 import type { AppState, Bean, BrewLog, EspressoMachine, Grinder, Recipe } from '../types';
 import { getBaristaSkillConfig, saveBaristaSkillConfig } from './baristaSkill';
+import {
+  getAutoAiRecipeEnabled,
+  getSavedGeminiApiKey,
+  getSavedGeminiModel,
+  saveAutoAiRecipeEnabled,
+  saveGeminiApiKey,
+  saveGeminiModel
+} from './geminiVision';
 import { getGooglePhotosConfig, saveGooglePhotosConfig } from './googlePhotos';
 import { mergeAndMigrateState } from './storage';
 
@@ -37,6 +45,190 @@ export interface GistSyncPayload {
     albumTitle: string;
     secretKey: string;
   };
+  geminiConfig?: {
+    encryptedApiKey?: string;
+    decryptedApiKey?: string;
+    model?: string;
+    autoAiRecipe?: boolean;
+  };
+}
+
+export interface DevicePairingBundle {
+  v: 1;
+  t?: string;
+  g?: string;
+  a?: boolean;
+  k?: string;
+  m?: string;
+  r?: boolean;
+  pu?: string;
+  pa?: string;
+  ps?: string;
+  pe?: boolean;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin);
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+async function deriveAesKeyFromToken(token: string): Promise<CryptoKey> {
+  const enc = new TextEncoder().encode('brewnote-sync-aes-v1:' + token.trim());
+  const hash = await crypto.subtle.digest('SHA-256', enc);
+  return crypto.subtle.importKey('raw', hash, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+
+/**
+ * GitHub/Google 시크릿 스캐너 오탐 및 평문 노출을 막기 위해 사용자 토큰 기반 AES-GCM으로 API 키를 암호화
+ */
+export async function encryptSecretWithToken(plainText: string, token: string): Promise<string> {
+  const clean = plainText.trim();
+  if (!clean || !token.trim() || typeof crypto === 'undefined' || !crypto.subtle) return '';
+  try {
+    const key = await deriveAesKeyFromToken(token);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const cipherBuf = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      key,
+      new TextEncoder().encode(clean)
+    );
+    const combined = new Uint8Array(iv.length + cipherBuf.byteLength);
+    combined.set(iv, 0);
+    combined.set(new Uint8Array(cipherBuf), iv.length);
+    return 'aes1:' + bytesToBase64(combined);
+  } catch {
+    return '';
+  }
+}
+
+export async function decryptSecretWithToken(encText: string, token: string): Promise<string> {
+  if (!encText || !encText.startsWith('aes1:') || !token.trim() || typeof crypto === 'undefined' || !crypto.subtle) {
+    return '';
+  }
+  try {
+    const raw = base64ToBytes(encText.slice(5));
+    if (raw.length <= 12) return '';
+    const iv = raw.slice(0, 12);
+    const cipher = raw.slice(12);
+    const key = await deriveAesKeyFromToken(token);
+    const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
+    return new TextDecoder().decode(plainBuf).trim();
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 다른 브라우저·모바일에서 토큰 재발급 없이 한 번에 모든 연결 설정을 복제하는 보안 연결 URL 생성
+ * (#pair=... 해시 프래그먼트는 서버로 전송되지 않고 브라우저 내부에서만 처리됩니다)
+ */
+export function buildDevicePairingUrl(): string {
+  const gist = getGistSyncConfig();
+  const gphotos = getGooglePhotosConfig();
+  const geminiKey = getSavedGeminiApiKey();
+  const bundle: DevicePairingBundle = {
+    v: 1,
+    ...(gist.token ? { t: gist.token, g: gist.gistId || undefined, a: gist.autoSync } : {}),
+    ...(geminiKey ? { k: geminiKey } : {}),
+    m: getSavedGeminiModel(),
+    r: getAutoAiRecipeEnabled(),
+    ...(gphotos.webAppUrl
+      ? {
+          pu: gphotos.webAppUrl,
+          pa: gphotos.albumTitle,
+          ps: gphotos.secretKey || undefined,
+          pe: gphotos.enabled
+        }
+      : {})
+  };
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(bundle));
+  const b64url = bytesToBase64(jsonBytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const baseUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}`
+      : 'https://bluejeong-collab.github.io/Brewnote/';
+  return `${baseUrl}#pair=${b64url}`;
+}
+
+export function extractPairingCodeFromInput(rawInput: string): string | null {
+  const clean = (rawInput || '').trim();
+  if (!clean) return null;
+  const match = clean.match(/(?:#|\?|&|^)pair=([A-Za-z0-9_-]+)/);
+  if (match && match[1]) return match[1];
+  if (clean.startsWith('BNPAIR:')) return clean.slice(7).trim();
+  return null;
+}
+
+export function applyDevicePairingCode(codeOrUrl: string): {
+  ok: boolean;
+  hasGistToken: boolean;
+  appliedParts: string[];
+  error?: string;
+} {
+  const code = extractPairingCodeFromInput(codeOrUrl) || codeOrUrl.trim();
+  if (!code) return { ok: false, hasGistToken: false, appliedParts: [], error: '연결 코드가 비어 있습니다.' };
+
+  try {
+    let b64 = code.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4 !== 0) b64 += '=';
+    const jsonStr = new TextDecoder().decode(base64ToBytes(b64));
+    const bundle = JSON.parse(jsonStr) as DevicePairingBundle;
+    if (!bundle || typeof bundle !== 'object' || bundle.v !== 1) {
+      return { ok: false, hasGistToken: false, appliedParts: [], error: '유효한 BREWNOTE 기기 연결 링크가 아닙니다.' };
+    }
+
+    const appliedParts: string[] = [];
+    if (bundle.t) {
+      saveGistSyncConfig({
+        token: bundle.t,
+        gistId: bundle.g || '',
+        autoSync: bundle.a !== false
+      });
+      appliedParts.push('클라우드 동기화 토큰');
+    }
+    if (bundle.k) {
+      saveGeminiApiKey(bundle.k);
+      appliedParts.push('Gemini API 키');
+    }
+    if (bundle.m) {
+      saveGeminiModel(bundle.m);
+    }
+    if (bundle.r !== undefined) {
+      saveAutoAiRecipeEnabled(Boolean(bundle.r));
+    }
+    if (bundle.pu) {
+      saveGooglePhotosConfig({
+        webAppUrl: bundle.pu,
+        albumTitle: bundle.pa || 'BREWNOTE 추출 기록',
+        secretKey: bundle.ps || '',
+        enabled: bundle.pe !== false
+      });
+      appliedParts.push('구글 포토 앨범 연동');
+    }
+
+    if (appliedParts.length === 0) {
+      return { ok: false, hasGistToken: false, appliedParts: [], error: '연결 링크에 저장된 토큰/키 정보가 없습니다.' };
+    }
+    return {
+      ok: true,
+      hasGistToken: Boolean(bundle.t),
+      appliedParts
+    };
+  } catch {
+    return { ok: false, hasGistToken: false, appliedParts: [], error: '연결 링크 형식을 읽지 못했습니다.' };
+  }
 }
 
 export function getGistSyncConfig(): GistSyncConfig {
@@ -233,7 +425,11 @@ export function buildSyncPayload(state: AppState, updatedAt?: string): GistSyncP
             secretKey: gphotos.secretKey
           }
         }
-      : {})
+      : {}),
+    geminiConfig: {
+      model: getSavedGeminiModel(),
+      autoAiRecipe: getAutoAiRecipeEnabled()
+    }
   };
 }
 
@@ -262,6 +458,16 @@ export async function pushStateToGist(
 
   const updatedAt = new Date().toISOString();
   const payload = buildSyncPayload(state, updatedAt);
+  const geminiKey = getSavedGeminiApiKey();
+  if (geminiKey) {
+    const encKey = await encryptSecretWithToken(geminiKey, token);
+    if (encKey) {
+      payload.geminiConfig = {
+        ...payload.geminiConfig,
+        encryptedApiKey: encKey
+      };
+    }
+  }
   const contentStr = JSON.stringify(payload, null, 2);
 
   if (gistId) {
@@ -350,6 +556,12 @@ export async function pullPayloadFromGist(
   if (!parsed || typeof parsed !== 'object' || !parsed.appState) {
     throw new Error('클라우드 Gist 데이터 형식이 올바르지 않습니다.');
   }
+  if (parsed.geminiConfig?.encryptedApiKey) {
+    const dec = await decryptSecretWithToken(parsed.geminiConfig.encryptedApiKey, token);
+    if (dec) {
+      parsed.geminiConfig.decryptedApiKey = dec;
+    }
+  }
   return { gistId, payload: parsed };
 }
 
@@ -427,6 +639,20 @@ export function mergeStatesSmart(local: AppState, remotePayload: GistSyncPayload
     saveGooglePhotosConfig(remotePayload.googlePhotos);
   }
 
+  // Gemini API 키(암호화 복호화본) · 선택 모델 · 자동 생성 설정도 기기 간 자동 동기화
+  if (remotePayload.geminiConfig) {
+    const localGemKey = getSavedGeminiApiKey();
+    if (remotePayload.geminiConfig.decryptedApiKey && (remoteNewer || !localGemKey)) {
+      saveGeminiApiKey(remotePayload.geminiConfig.decryptedApiKey);
+    }
+    if (remoteNewer && remotePayload.geminiConfig.model) {
+      saveGeminiModel(remotePayload.geminiConfig.model);
+    }
+    if (remoteNewer && remotePayload.geminiConfig.autoAiRecipe !== undefined) {
+      saveAutoAiRecipeEnabled(Boolean(remotePayload.geminiConfig.autoAiRecipe));
+    }
+  }
+
   const nextBeanId = mergedBeans.some((b) => b.id === local.session.beanId)
     ? local.session.beanId
     : mergedBeans[0]?.id || local.session.beanId;
@@ -459,6 +685,17 @@ export function applyRemotePayloadFull(local: AppState, remotePayload: GistSyncP
   }
   if (remotePayload.googlePhotos?.webAppUrl) {
     saveGooglePhotosConfig(remotePayload.googlePhotos);
+  }
+  if (remotePayload.geminiConfig) {
+    if (remotePayload.geminiConfig.decryptedApiKey) {
+      saveGeminiApiKey(remotePayload.geminiConfig.decryptedApiKey);
+    }
+    if (remotePayload.geminiConfig.model) {
+      saveGeminiModel(remotePayload.geminiConfig.model);
+    }
+    if (remotePayload.geminiConfig.autoAiRecipe !== undefined) {
+      saveAutoAiRecipeEnabled(Boolean(remotePayload.geminiConfig.autoAiRecipe));
+    }
   }
   const migrated = mergeAndMigrateState({
     ...local,
