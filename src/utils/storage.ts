@@ -110,11 +110,19 @@ export function mergeAndMigrateState(parsed: Partial<AppState> | null | undefine
 
   const existingRecipes = (merged.recipes || base.recipes).map((r) => {
     const def = base.recipes.find((d) => d.id === r.id);
+    const shouldUpgradeBbOfficial =
+      def && r.id === 'r_bb_official' && !r.isCustom && (r.doseG === 18 || r.ratio === 15);
     return def
       ? {
           ...def,
           ...r,
           hidden: Boolean(r.hidden),
+          doseG: shouldUpgradeBbOfficial ? def.doseG : r.doseG || def.doseG,
+          ratio: shouldUpgradeBbOfficial ? def.ratio : r.ratio || def.ratio,
+          desc: shouldUpgradeBbOfficial ? def.desc : r.desc || def.desc,
+          steps: shouldUpgradeBbOfficial ? def.steps : r.steps || def.steps,
+          sweetSpotRangeG: r.sweetSpotRangeG || def.sweetSpotRangeG,
+          doseReason: r.doseReason || def.doseReason,
           brewer: def.pourMethod === 'simpledrip' ? def.brewer : r.brewer || def.brewer,
           pourMethod: def.pourMethod || r.pourMethod,
           compatibleBrewers: def.compatibleBrewers || r.compatibleBrewers,

@@ -102,6 +102,8 @@ export interface Recipe {
   compatibleBrewers?: string[];
   grindZone?: GrindZoneKey;
   doseG: number;
+  sweetSpotRangeG?: [number, number];
+  doseReason?: string;
   ratio: number;
   tempC: number;
   targetMinSec?: number;
@@ -124,6 +126,8 @@ export interface Recipe {
   aiTroubleshootSour?: string;
   aiRecommendedGrindVal?: number;
   aiGrindAdvice?: string;
+  aiRecommendedDoseG?: number;
+  aiDoseAdvice?: string;
   aiContextKey?: string;
   steps?: DripStep[];
   phases?: EspressoPhase[];

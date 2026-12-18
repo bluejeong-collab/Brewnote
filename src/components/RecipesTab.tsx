@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useBrew } from '../context/BrewContext';
 import { DRIPPERS, DRIP_TIERS, ESP_TIERS } from '../data/equipment';
-import { fmtTime } from '../utils/brewCalc';
+import { fmtDoseG, fmtTime } from '../utils/brewCalc';
 import { IconArrowUpDown, IconCompass, IconExternalLink } from './Icons';
 import type { BrewMode, DripTierId, EspTierId } from '../types';
 
@@ -195,7 +195,7 @@ export const RecipesTab: React.FC = () => {
                     )}
                   </div>
                   <span className="text-xs tabular text-[#9a9aa6] shrink-0">
-                    1:{rec.ratio} · {rec.tempC}°C · {timeText}
+                    권장 {fmtDoseG(rec.aiRecommendedDoseG || rec.doseG)}g · 1:{rec.ratio} · {rec.tempC}°C · {timeText}
                   </span>
                 </div>
 
@@ -204,6 +204,28 @@ export const RecipesTab: React.FC = () => {
                 <div className="text-xs text-[#8e8e98]">
                   분쇄: {rec.grindNote}
                   {!isDrip && rec.bypassWaterMl ? ` · 적정 가수/우유 ${rec.bypassWaterMl}ml` : ''}
+                </div>
+                <div
+                  className="pt-2 border-t text-xs space-y-0.5"
+                  style={{ borderColor: 'var(--bn-border)' }}
+                >
+                  <div className="tabular text-[#c8c8d2]">
+                    최적 원두량:{' '}
+                    <strong style={{ color: 'var(--bn-accent)' }}>
+                      {fmtDoseG(rec.aiRecommendedDoseG || rec.doseG)}g
+                    </strong>
+                    {rec.sweetSpotRangeG && (
+                      <span className="text-[#8e8e98]">
+                        {' '}
+                        (스윗스팟 {fmtDoseG(rec.sweetSpotRangeG[0])}~{fmtDoseG(rec.sweetSpotRangeG[1])}g)
+                      </span>
+                    )}
+                  </div>
+                  {(rec.aiDoseAdvice || rec.doseReason) && (
+                    <div className="text-[11px] text-[#9a9aa6] leading-relaxed">
+                      {rec.aiDoseAdvice || rec.doseReason}
+                    </div>
+                  )}
                 </div>
               </div>
 

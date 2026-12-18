@@ -28,9 +28,11 @@ import { DRIPPERS, POUR_METHODS } from '../data/equipment';
 import { DEFAULT_RECIPES } from '../data/recipes';
 import { loadState, mergeAndMigrateState, saveState } from '../utils/storage';
 import {
+  buildLiveContextKey,
   computeDialInAdvice,
   computeDripSchedule,
   computeRecommendedTempC,
+  fmtDoseG,
   fmtTime,
   formatGrinderVal,
   getDefaultDoseForMode,
@@ -134,6 +136,7 @@ interface BrewContextValue {
   selectRecipe: (recipeId: string) => void;
   loadRecipeFromLibrary: (recipeId: string) => void;
   adjustDose: (delta: number) => void;
+  setDoseG: (targetDoseG: number, silent?: boolean) => void;
   adjustRatio: (delta: number) => void;
   adjustTemp: (delta: number) => void;
   toggleIced: (val: boolean) => void;
@@ -1599,6 +1602,59 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
           d.prefs.dripDoseG = next;
         }
       });
+    },
+
+    setDoseG: (targetDoseG, silent = false) => {
+      let toastMsg = '';
+      updateState((d) => {
+        const bean = getActiveBeanFor(d);
+        const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
+        const m = d.session.mode === 'espresso' ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0] : null;
+        const rec = getEffectiveRecipeFor(d);
+
+        const oldDose = d.session.doseG;
+        const next = Math.max(5, Math.min(60, +Number(targetDoseG).toFixed(1)));
+        if (Number.isNaN(next) || Math.abs(next - oldDose) < 0.05) return;
+
+        const oldSpec = getRecipeGrindSpec(g, rec, m, bean, oldDose);
+        const newSpec = getRecipeGrindSpec(g, rec, m, bean, next);
+        const grindShift = newSpec.start - oldSpec.start;
+
+        d.session.doseG = next;
+        if (grindShift !== 0) {
+          const dec = g.stepSize < 1 ? 1 : 0;
+          d.session.grinderValue = Math.max(0, +(Number(d.session.grinderValue) + grindShift).toFixed(dec));
+        }
+
+        // 실시간 AI 레시피가 스스로 추천한 최적 원두량으로 맞춘 경우 최신 컨텍스트로 유지
+        if (
+          d.session.liveAiRecipe &&
+          typeof d.session.liveAiRecipe.aiRecommendedDoseG === 'number' &&
+          Math.abs(next - d.session.liveAiRecipe.aiRecommendedDoseG) <= 0.15
+        ) {
+          d.session.liveAiRecipe.aiContextKey = buildLiveContextKey({
+            beanId: bean?.id,
+            mode: d.session.mode,
+            dripperId: d.session.dripperId,
+            pourMethod: d.session.pourMethod || 'kettle',
+            machineId: d.session.machineId,
+            grinderId: d.session.grinderId,
+            doseG: next,
+            isIced: d.session.isIced
+          });
+        }
+
+        if (d.session.mode === 'espresso') {
+          d.prefs.machineDoseMap[d.session.machineId] = next;
+          d.session.actualYieldG = +(next * d.session.ratio).toFixed(1);
+          toastMsg = `원두량 ${fmtDoseG(next)}g 적용 · 목표 ${d.session.actualYieldG}g 및 분쇄도(${formatGrinderVal(g, d.session.grinderValue)}) 자동 보정`;
+        } else {
+          d.prefs.dripDoseG = next;
+          const totalWater = Math.round(next * d.session.ratio);
+          toastMsg = `원두량 ${fmtDoseG(next)}g 적용 · 물양 ${totalWater}ml 및 분쇄도(${formatGrinderVal(g, d.session.grinderValue)}) 자동 보정`;
+        }
+      });
+      if (!silent && toastMsg) showToast(toastMsg);
     },
 
     adjustRatio: (delta) => {

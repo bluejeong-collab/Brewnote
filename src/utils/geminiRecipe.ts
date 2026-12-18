@@ -13,6 +13,7 @@ import type {
 import {
   beanFreshness,
   buildLiveContextKey,
+  computeEquipmentDoseGuide,
   computeRecommendedTempC,
   formatGrinderVal,
   getRecipeGrindSpec
@@ -27,7 +28,7 @@ import {
   getSavedGeminiModel
 } from './geminiVision';
 
-const RECIPE_CACHE_STORAGE = 'brewnote_ai_recipe_cache_v1';
+const RECIPE_CACHE_STORAGE = 'brewnote_ai_recipe_cache_v2';
 const RECIPE_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const RECIPE_CACHE_MAX_ITEMS = 24;
 const MODEL_COOLDOWN_MS = 3 * 60 * 1000;
@@ -430,12 +431,24 @@ async function executeRealtimeAiRecipeRequest(
       ].join('\n')
     : '당신은 세계 바리스타 챔피언십(WBC/WBrC) 수준의 한국 스페셜티 커피 추출 코치입니다. 아래 조건에 맞춘 실시간 추출 레시피를 순수 JSON 객체 1개로만 출력하세요.';
 
+  const equipDoseGuide = computeEquipmentDoseGuide({
+    mode,
+    dripperId: dripper.id,
+    dripperName: dripper.name,
+    pourMethod,
+    machine: isDrip ? null : machine,
+    bean,
+    currentDoseG: doseG
+  });
+
   const jsonShapeHint = isDrip
     ? `{
   "title": "한국어 레시피 제목",
   "summary": "수온·분쇄도·추출 전략 근거 2문장",
   "tempC": 91,
   "ratio": 15.0,
+  "recommendedDoseG": ${equipDoseGuide.recommendedG},
+  "doseAdvice": "현재 원두·드리퍼 조합에서 가장 맛있는 최적 원두량과 이유 1문장",
   "recommendedGrindVal": ${grindSpec.start},
   "grindAdvice": "그라인더·도징량·원두 밀도 고려 분쇄도 한 줄 조언",
   "steps": [
@@ -450,6 +463,8 @@ async function executeRealtimeAiRecipeRequest(
   "summary": "수온·분쇄도·압력 전략 근거 2문장",
   "tempC": 92,
   "ratio": 2.0,
+  "recommendedDoseG": ${equipDoseGuide.recommendedG},
+  "doseAdvice": "현재 원두 배전도·바스켓 규격에서 가장 맛있는 최적 도징량과 이유 1문장",
   "recommendedGrindVal": ${grindSpec.start},
   "grindAdvice": "그라인더·바스켓·배전도 고려 분쇄도 한 줄 조언",
   "targetMinSec": 26,
@@ -482,9 +497,10 @@ async function executeRealtimeAiRecipeRequest(
     '',
     '=== JSON 출력 규칙 ===',
     isDrip
-      ? `- steps는 3~5단계 배열이며 모든 단계의 waterMl 합계가 ${isIced ? '뜨거운 추출수(총 물량의 약 60%)' : '총 물량(doseG * ratio)'}와 정확히 일치해야 합니다.`
-      : '- 롱블랙("water_first"), 아메리카노("shot_first"), 라떼("milk_after")는 스킬의 음용 비율을 도징량에 맞춰 bypassWaterMl에 넣고, 스트레이트 샷이면 0과 "none"으로 출력하세요.',
-    '- recommendedGrindVal은 반드시 숫자만 반환하세요.',
+      ? `- steps는 3~5단계 배열이며 모든 단계의 waterMl 합계가 현재 원두량(${doseG}g) 기준 ${isIced ? '뜨거운 추출수(총 물량의 약 60%)' : '총 물량(doseG * ratio)'}와 정확히 일치해야 합니다.`
+      : '- 롱블랙("water_first"), 아메리카노("shot_first"), 라떼("milk_after")는 스킬의 음용 비율을 현재 도징량에 맞춰 bypassWaterMl에 넣고, 스트레이트 샷이면 0과 "none"으로 출력하세요.',
+    `- recommendedDoseG(숫자)와 doseAdvice(한국어 1문장)에는 이 원두(배전도·디카페인·숙성도)와 선택 장비(${isDrip ? `${dripper.name}${pourMethod === 'simpledrip' ? ' + 심플드립 250ml 수조' : ''}` : `${machine.name} ${machine.portafilterMm}mm 바스켓`}) 조합에서 가장 맛있게 추출되는 최적 원두량과 물리적·추출적 이유를 안내하세요.${!isDrip && machine.portafilterMm <= 51 ? ' (팝앤프레스 51mm 바스켓은 반드시 14~16g 범위로만 제안하고 절대 18g을 제안하지 마세요.)' : ''}`,
+    '- recommendedGrindVal과 recommendedDoseG는 반드시 숫자만 반환하세요.',
     '- 아래 JSON 구조를 정확히 따르고 코드블록이나 설명 없이 JSON 객체만 출력하세요:',
     jsonShapeHint
   ]
@@ -596,6 +612,22 @@ async function executeRealtimeAiRecipeRequest(
             ? Number(rawGrind.toFixed(dec))
             : grindSpec.start;
 
+        const rawRecDose = Number(data.recommendedDoseG);
+        let safeRecommendedDoseG = equipDoseGuide.recommendedG;
+        if (!Number.isNaN(rawRecDose) && rawRecDose > 0) {
+          const snapped = +(Math.round(rawRecDose * 2) / 2).toFixed(1);
+          if (!isDrip && machine.portafilterMm <= 51) {
+            safeRecommendedDoseG = snapped >= 13.5 && snapped <= 16.5 ? Math.max(14, Math.min(16, snapped)) : 15;
+          } else if (!isDrip) {
+            safeRecommendedDoseG = snapped >= 14 && snapped <= 23 ? snapped : equipDoseGuide.recommendedG;
+          } else if (pourMethod === 'simpledrip') {
+            safeRecommendedDoseG = snapped >= 12 && snapped <= 16.5 ? Math.round(snapped) : 15;
+          } else {
+            safeRecommendedDoseG = snapped >= 11 && snapped <= 34 ? Math.round(snapped) : equipDoseGuide.recommendedG;
+          }
+        }
+        const safeDoseAdvice = String(data.doseAdvice || '').trim() || equipDoseGuide.reason;
+
         const contextKey = buildLiveContextKey({
           beanId: bean?.id,
           mode,
@@ -687,6 +719,8 @@ async function executeRealtimeAiRecipeRequest(
           aiTroubleshootSour: String(data.troubleshootSour || '').trim() || undefined,
           aiRecommendedGrindVal: safeGrind,
           aiGrindAdvice: String(data.grindAdvice || '').trim(),
+          aiRecommendedDoseG: safeRecommendedDoseG,
+          aiDoseAdvice: safeDoseAdvice,
           aiContextKey: contextKey,
           steps,
           phases

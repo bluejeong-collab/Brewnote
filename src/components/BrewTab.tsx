@@ -5,8 +5,11 @@ import {
   beanFreshness,
   buildLiveContextKey,
   computeDripSchedule,
+  computeEquipmentDoseGuide,
   computeLiveAdaptSummary,
+  computeRecipeDoseGuide,
   computeRecommendedTempC,
+  fmtDoseG,
   fmtNum,
   fmtTime,
   formatGrinderVal,
@@ -148,6 +151,7 @@ export const BrewTab: React.FC = () => {
     saveLiveAiRecipeToLibrary,
     selectRecipe,
     adjustDose,
+    setDoseG,
     adjustRatio,
     adjustTemp,
     toggleIced,
@@ -347,6 +351,26 @@ export const BrewTab: React.FC = () => {
     grindSpec
   });
 
+  const equipDoseGuide = computeEquipmentDoseGuide({
+    mode: s.mode,
+    dripperId: activeDripper.id,
+    dripperName: activeDripper.name,
+    pourMethod: s.pourMethod || 'kettle',
+    machine: isDrip ? null : activeMachine,
+    bean: activeBean,
+    currentDoseG: s.doseG
+  });
+
+  const activeRecipeDoseGuide = computeRecipeDoseGuide({
+    recipe: activeRecipe,
+    mode: s.mode,
+    dripperId: activeDripper.id,
+    pourMethod: s.pourMethod || 'kettle',
+    machine: isDrip ? null : activeMachine,
+    bean: activeBean,
+    currentDoseG: s.doseG
+  });
+
   // Guided step selection handlers (scroll down to next option / auto-advance on last option)
   const handleSelectBeanGuided = (beanId: string) => {
     selectBean(beanId);
@@ -354,14 +378,29 @@ export const BrewTab: React.FC = () => {
   };
 
   const handleSelectDosePresetGuided = (presetG: number) => {
-    const stepUnit = isDrip ? 1 : 0.5;
-    const diffSteps = Math.round((presetG - s.doseG) / stepUnit);
-    if (diffSteps !== 0) adjustDose(diffSteps);
+    setDoseG(presetG, true);
     if (isUnfolded) {
       scrollToRef(step2CardRef);
     } else {
       scheduleStepAdvance(2);
     }
+  };
+
+  const handleApplyRecommendedDose = (targetG: number, keepCurrentRecipeMode = true) => {
+    if (keepCurrentRecipeMode) {
+      const nextCtx = buildLiveContextKey({
+        beanId: activeBean?.id,
+        mode: s.mode,
+        dripperId: activeDripper.id,
+        pourMethod: s.pourMethod || 'kettle',
+        machineId: activeMachine.id,
+        grinderId: activeGrinder.id,
+        doseG: targetG,
+        isIced: s.isIced
+      });
+      lastAutoAiContextRef.current = `${nextCtx}|${state.campingMode ? 'camp' : 'home'}|${aiStyleHint.trim()}`;
+    }
+    setDoseG(targetG);
   };
 
   const handleSelectModeGuided = (mode: 'drip' | 'espresso') => {
@@ -583,7 +622,7 @@ export const BrewTab: React.FC = () => {
       `- 모드/온도: ${isDrip ? '브루잉(핸드드립)' : '에스프레소'} · ${s.isIced ? 'ICE' : 'HOT'}`,
       `- 장비: ${equipText} + ${activeGrinder.name}`,
       `- 그라인딩 눈금: ${formatGrinderVal(activeGrinder, s.grinderValue)} (권장 ${formatGrinderVal(activeGrinder, grindSpec.min)}~${formatGrinderVal(activeGrinder, grindSpec.max)})`,
-      `- 원두량 / 비율 / 물온도: ${s.doseG}g / 1:${fmtNum(s.ratio, 1)} / ${s.tempC}°C`
+      `- 원두량 / 비율 / 물온도: ${s.doseG}g (스윗스팟 ${fmtDoseG(activeRecipeDoseGuide.rangeG[0])}~${fmtDoseG(activeRecipeDoseGuide.rangeG[1])}g · 권장 ${fmtDoseG(activeRecipeDoseGuide.recommendedG)}g) / 1:${fmtNum(s.ratio, 1)} / ${s.tempC}°C`
     ];
     if (isDrip && dripSched) {
       lines.push(
@@ -842,41 +881,76 @@ export const BrewTab: React.FC = () => {
           <span className="text-xs text-[#8e8e98]">프리셋 선택 시 다음 단계로 이동</span>
         </div>
 
-        <div className="bn-subcard p-3.5 flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {(isDrip ? [15, 18, 20, 24] : [14, 15, 18, 20]).map((presetG) => {
-              const active = Math.abs(s.doseG - presetG) < 0.05;
-              return (
-                <button
-                  key={presetG}
-                  type="button"
-                  onClick={() => handleSelectDosePresetGuided(presetG)}
-                  className={`bn-pill px-3 py-1.5 text-xs tabular ${active ? 'active' : ''}`}
-                >
-                  {presetG}g
-                </button>
-              );
-            })}
+        <div className="bn-subcard p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {(isDrip ? [15, 18, 20, 24] : [14, 15, 18, 20]).map((presetG) => {
+                const active = Math.abs(s.doseG - presetG) < 0.05;
+                return (
+                  <button
+                    key={presetG}
+                    type="button"
+                    onClick={() => handleSelectDosePresetGuided(presetG)}
+                    className={`bn-pill px-3 py-1.5 text-xs tabular ${active ? 'active' : ''}`}
+                  >
+                    {presetG}g
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => adjustDose(-1)}
+                className="bn-btn-ghost w-10 h-10 text-base font-bold"
+                title="원두량 줄이기"
+              >
+                -
+              </button>
+              <div className="min-w-[68px] text-center font-bold text-xl tabular text-[#f5f5f3]">{s.doseG}g</div>
+              <button
+                type="button"
+                onClick={() => adjustDose(1)}
+                className="bn-btn-ghost w-10 h-10 text-base font-bold"
+                title="원두량 늘리기"
+              >
+                +
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => adjustDose(-1)}
-              className="bn-btn-ghost w-10 h-10 text-base font-bold"
-              title="원두량 줄이기"
-            >
-              -
-            </button>
-            <div className="min-w-[68px] text-center font-bold text-xl tabular text-[#f5f5f3]">{s.doseG}g</div>
-            <button
-              type="button"
-              onClick={() => adjustDose(1)}
-              className="bn-btn-ghost w-10 h-10 text-base font-bold"
-              title="원두량 늘리기"
-            >
-              +
-            </button>
+          <div
+            className="pt-2.5 border-t space-y-1 text-xs"
+            style={{ borderColor: 'var(--bn-border)' }}
+          >
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-[#c8c8d2] tabular">
+                {equipDoseGuide.sourceLabel} ·{' '}
+                <strong style={{ color: 'var(--bn-accent)' }}>
+                  권장 {fmtDoseG(equipDoseGuide.recommendedG)}g
+                </strong>{' '}
+                <span className="text-[#8e8e98]">
+                  (스윗스팟 {fmtDoseG(equipDoseGuide.rangeG[0])}~{fmtDoseG(equipDoseGuide.rangeG[1])}g)
+                </span>
+              </span>
+              {equipDoseGuide.isExactMatch ? (
+                <span className="font-semibold shrink-0" style={{ color: 'var(--bn-sage)' }}>
+                  ● 최적 적용됨
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleApplyRecommendedDose(equipDoseGuide.recommendedG, false)}
+                  className="bn-btn-ghost px-2.5 py-1 text-[11px] font-semibold shrink-0"
+                >
+                  권장 {fmtDoseG(equipDoseGuide.recommendedG)}g 맞추기
+                </button>
+              )}
+            </div>
+            <div className="text-[11px] text-[#8e8e98] leading-relaxed">
+              {equipDoseGuide.cautionNote || equipDoseGuide.reason}
+            </div>
           </div>
         </div>
       </div>
@@ -1205,6 +1279,45 @@ export const BrewTab: React.FC = () => {
         </div>
       )}
 
+      {/* Selected Equipment Optimal Bean Dose Guide & One-Tap Align */}
+      <div
+        className="pt-3 border-t space-y-1.5 text-xs"
+        style={{ borderColor: 'var(--bn-border)' }}
+      >
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="min-w-0 tabular text-[#c8c8d2]">
+            <span className="font-semibold text-[#f5f5f3]">{equipDoseGuide.sourceLabel}</span> ·{' '}
+            <strong style={{ color: 'var(--bn-accent)' }}>
+              권장 {fmtDoseG(equipDoseGuide.recommendedG)}g
+            </strong>{' '}
+            <span className="text-[#8e8e98]">
+              ({fmtDoseG(equipDoseGuide.rangeG[0])}~{fmtDoseG(equipDoseGuide.rangeG[1])}g · 현재 {fmtDoseG(s.doseG)}g)
+            </span>
+          </div>
+          {equipDoseGuide.isExactMatch ? (
+            <span className="font-semibold shrink-0" style={{ color: 'var(--bn-sage)' }}>
+              ● 최적 원두량 일치
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => handleApplyRecommendedDose(equipDoseGuide.recommendedG, false)}
+              className={`${
+                equipDoseGuide.inSweetSpot ? 'bn-btn-ghost font-semibold' : 'bn-btn-accent font-bold'
+              } px-2.5 py-1 text-[11px] shrink-0`}
+            >
+              권장 {fmtDoseG(equipDoseGuide.recommendedG)}g 적용
+            </button>
+          )}
+        </div>
+        <div className="text-[11px] text-[#9a9aa6] leading-relaxed">{equipDoseGuide.reason}</div>
+        {equipDoseGuide.cautionNote && (
+          <div className="text-[11px] font-medium leading-relaxed" style={{ color: 'var(--bn-warn)' }}>
+            참고 · {equipDoseGuide.cautionNote}
+          </div>
+        )}
+      </div>
+
       {/* Grinder Selection (Last option of Step 03 → auto-advance to Step 04) */}
       <div
         ref={grinderSectionRef}
@@ -1414,29 +1527,69 @@ export const BrewTab: React.FC = () => {
 
             {isAiActive && (
               <div
-                className="px-3 py-2 rounded border text-xs flex items-center justify-between gap-2 flex-wrap"
+                className="px-3 py-2.5 rounded border text-xs space-y-2"
                 style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-accent-border)' }}
               >
-                <div className="min-w-0">
-                  <div className="font-bold text-[#f5f5f3] truncate">{activeRecipe.title}</div>
-                  <div className="text-[11px] text-[#9a9aa6] tabular mt-0.5">
-                    1:{fmtNum(activeRecipe.ratio, 1)} · {activeRecipe.tempC}°C · {activeRecipe.aiModel || 'Gemini'}
-                    {lastAiMeta
-                      ? lastAiMeta.fromCache
-                        ? ' · 캐시 즉시'
-                        : lastAiMeta.elapsedMs > 0
-                          ? ` · ${(lastAiMeta.elapsedMs / 1000).toFixed(1)}초`
-                          : ''
-                      : ''}
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="min-w-0">
+                    <div className="font-bold text-[#f5f5f3] truncate">{activeRecipe.title}</div>
+                    <div className="text-[11px] text-[#9a9aa6] tabular mt-0.5">
+                      현재 {fmtDoseG(s.doseG)}g · 1:{fmtNum(activeRecipe.ratio, 1)} · {activeRecipe.tempC}°C · {activeRecipe.aiModel || 'Gemini'}
+                      {lastAiMeta
+                        ? lastAiMeta.fromCache
+                          ? ' · 캐시 즉시'
+                          : lastAiMeta.elapsedMs > 0
+                            ? ` · ${(lastAiMeta.elapsedMs / 1000).toFixed(1)}초`
+                            : ''
+                        : ''}
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => goStep(5)}
+                    className="bn-btn-accent px-2.5 py-1 text-[11px] font-bold shrink-0"
+                  >
+                    05 세팅 보기 →
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => goStep(5)}
-                  className="bn-btn-accent px-2.5 py-1 text-[11px] font-bold shrink-0"
+
+                <div
+                  className="pt-2 border-t space-y-1"
+                  style={{ borderColor: 'var(--bn-border)' }}
                 >
-                  05 세팅 보기 →
-                </button>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-[11px] text-[#c8c8d2] tabular">
+                      {activeRecipeDoseGuide.sourceLabel} ·{' '}
+                      <strong style={{ color: 'var(--bn-accent)' }}>
+                        권장 {fmtDoseG(activeRecipeDoseGuide.recommendedG)}g
+                      </strong>{' '}
+                      <span className="text-[#8e8e98]">
+                        (스윗스팟 {fmtDoseG(activeRecipeDoseGuide.rangeG[0])}~{fmtDoseG(activeRecipeDoseGuide.rangeG[1])}g)
+                      </span>
+                    </span>
+                    {activeRecipeDoseGuide.isExactMatch ? (
+                      <span className="text-[11px] font-semibold shrink-0" style={{ color: 'var(--bn-sage)' }}>
+                        ● 최적 도징 적용됨
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleApplyRecommendedDose(activeRecipeDoseGuide.recommendedG, true)}
+                        className="bn-btn-ghost px-2.5 py-0.5 text-[11px] font-semibold shrink-0"
+                      >
+                        AI 추천 {fmtDoseG(activeRecipeDoseGuide.recommendedG)}g 맞추기
+                      </button>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-[#9a9aa6] leading-relaxed">
+                    {activeRecipeDoseGuide.reason}
+                  </div>
+                  {activeRecipeDoseGuide.cautionNote && (
+                    <div className="text-[11px] font-medium leading-relaxed" style={{ color: 'var(--bn-warn)' }}>
+                      참고 · {activeRecipeDoseGuide.cautionNote}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -1562,6 +1715,15 @@ export const BrewTab: React.FC = () => {
             );
             const previewEspYieldG = +(s.doseG * previewRec.ratio).toFixed(1);
             const previewPhases = !isDrip ? previewRec.phases || [] : [];
+            const previewDoseGuide = computeRecipeDoseGuide({
+              recipe: previewRec,
+              mode: s.mode,
+              dripperId: activeDripper.id,
+              pourMethod: s.pourMethod || 'kettle',
+              machine: isDrip ? null : activeMachine,
+              bean: activeBean,
+              currentDoseG: s.doseG
+            });
 
             return (
               <div className="space-y-2.5">
@@ -1591,9 +1753,18 @@ export const BrewTab: React.FC = () => {
                         rec,
                         isDrip ? null : activeMachine
                       ).tempC;
+                      const recDose = computeRecipeDoseGuide({
+                        recipe: rec,
+                        mode: s.mode,
+                        dripperId: activeDripper.id,
+                        pourMethod: s.pourMethod || 'kettle',
+                        machine: isDrip ? null : activeMachine,
+                        bean: activeBean,
+                        currentDoseG: s.doseG
+                      }).recommendedG;
                       return (
                         <option key={rec.id} value={rec.id}>
-                          [{bLabel}] {rec.title} (1:{rec.ratio} · {rTemp}°C)
+                          [{bLabel}] {rec.title} (권장 {fmtDoseG(recDose)}g · 1:{rec.ratio} · {rTemp}°C)
                         </option>
                       );
                     })}
@@ -1716,6 +1887,52 @@ export const BrewTab: React.FC = () => {
                           ({previewRec.grindNote || previewGrind.short})
                         </span>
                       </span>
+                    </div>
+
+                    <div
+                      className="col-span-2 px-2.5 py-2.5 rounded border space-y-1.5"
+                      style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border)' }}
+                    >
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-[11px] text-[#c8c8d2]">
+                          <span className="text-[#8e8e98]">{previewDoseGuide.sourceLabel}</span> ·{' '}
+                          <strong style={{ color: 'var(--bn-accent)' }}>
+                            권장 {fmtDoseG(previewDoseGuide.recommendedG)}g
+                          </strong>{' '}
+                          <span className="text-[#8e8e98]">
+                            (스윗스팟 {fmtDoseG(previewDoseGuide.rangeG[0])}~{fmtDoseG(previewDoseGuide.rangeG[1])}g · 현재 {fmtDoseG(s.doseG)}g)
+                          </span>
+                        </span>
+                        {previewDoseGuide.isExactMatch ? (
+                          <span className="text-[11px] font-semibold shrink-0" style={{ color: 'var(--bn-sage)' }}>
+                            ● 최적 원두량 일치
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!isPresetSelected) handleSelectPresetRecipe(previewRec.id);
+                              handleApplyRecommendedDose(previewDoseGuide.recommendedG, true);
+                            }}
+                            className={`${
+                              previewDoseGuide.inSweetSpot ? 'bn-btn-ghost font-semibold' : 'bn-btn-accent font-bold'
+                            } px-2.5 py-1 text-[11px] shrink-0`}
+                          >
+                            권장 {fmtDoseG(previewDoseGuide.recommendedG)}g 맞추기
+                          </button>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-[#9a9aa6] leading-relaxed font-sans">
+                        {previewDoseGuide.reason}
+                      </div>
+                      {previewDoseGuide.cautionNote && (
+                        <div
+                          className="text-[11px] font-medium leading-relaxed font-sans"
+                          style={{ color: 'var(--bn-warn)' }}
+                        >
+                          참고 · {previewDoseGuide.cautionNote}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1944,11 +2161,39 @@ export const BrewTab: React.FC = () => {
         </div>
       </div>
 
-      {/* Bean Recommended Temp + Target Water/Yield Summary */}
+      {/* Bean Recommended Dose & Temp + Target Water/Yield Summary */}
       <div
-        className="px-3.5 py-3 rounded border space-y-2 text-xs"
+        className="px-3.5 py-3 rounded border space-y-2.5 text-xs"
         style={{ background: 'var(--bn-subcard)', borderColor: 'var(--bn-border)' }}
       >
+        <div className="pb-2 border-b space-y-1" style={{ borderColor: 'var(--bn-border)' }}>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-[#9a9aa6] tabular">
+              {activeRecipeDoseGuide.sourceLabel} ·{' '}
+              <strong className="text-[#f5f5f3]">{fmtDoseG(activeRecipeDoseGuide.recommendedG)}g</strong>{' '}
+              <span className="text-[#8e8e98]">
+                (스윗스팟 {fmtDoseG(activeRecipeDoseGuide.rangeG[0])}~{fmtDoseG(activeRecipeDoseGuide.rangeG[1])}g)
+              </span>
+            </span>
+            {!activeRecipeDoseGuide.isExactMatch ? (
+              <button
+                type="button"
+                onClick={() => handleApplyRecommendedDose(activeRecipeDoseGuide.recommendedG, true)}
+                className="bn-btn-ghost px-2 py-0.5 text-[11px] font-semibold"
+              >
+                권장 {fmtDoseG(activeRecipeDoseGuide.recommendedG)}g 맞추기
+              </button>
+            ) : (
+              <span className="font-semibold" style={{ color: 'var(--bn-sage)' }}>
+                ● 최적 원두량 적용됨
+              </span>
+            )}
+          </div>
+          <div className="text-[11px] text-[#8e8e98] leading-relaxed">
+            {activeRecipeDoseGuide.cautionNote || activeRecipeDoseGuide.reason}
+          </div>
+        </div>
+
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <span className="text-[#9a9aa6]">
             원두 권장 수온 · <strong className="text-[#f5f5f3] tabular">{tempRec.tempC}°C</strong>{' '}

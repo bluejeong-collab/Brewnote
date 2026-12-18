@@ -378,9 +378,21 @@ export function getRecipeGrindSpec(
   max = Math.max(min + grinder.stepSize, +(max + finalShift).toFixed(dec));
   start = Math.max(0, +(start + finalShift).toFixed(dec));
 
-  // AI 레시피가 직접 지정한 권장 눈금이 있다면 시작값으로 존중
+  // AI 레시피가 직접 지정한 권장 눈금이 있다면 시작값으로 존중 (이후 도징량 변경 시 상대 보정 반영)
   if (recipe?.isAiGenerated && typeof recipe.aiRecommendedGrindVal === 'number' && !Number.isNaN(recipe.aiRecommendedGrindVal)) {
-    const aiVal = Math.max(0, Number(recipe.aiRecommendedGrindVal.toFixed(dec)));
+    let aiVal = Math.max(0, Number(recipe.aiRecommendedGrindVal.toFixed(dec)));
+    if (doseG != null && doseG > 0 && recipe.doseG > 0) {
+      const aiDoseDiff = +(doseG - recipe.doseG).toFixed(1);
+      if (isEsp && Math.abs(aiDoseDiff) >= 0.5) {
+        let shift = quantizeStep(grinder, (aiDoseDiff / 1.5) * grinder.dialStepFine);
+        if (shift === 0 && Math.abs(aiDoseDiff) >= 1) shift = aiDoseDiff > 0 ? grinder.stepSize : -grinder.stepSize;
+        aiVal = Math.max(0, +(aiVal + shift).toFixed(dec));
+      } else if (!isEsp && Math.abs(aiDoseDiff) >= 2) {
+        let shift = quantizeStep(grinder, (aiDoseDiff / 4) * grinder.dialStepFine);
+        if (shift === 0) shift = aiDoseDiff > 0 ? grinder.stepSize : -grinder.stepSize;
+        aiVal = Math.max(0, +(aiVal + shift).toFixed(dec));
+      }
+    }
     start = aiVal;
     if (aiVal < min) min = Math.max(0, +(aiVal - grinder.dialStepFine).toFixed(dec));
     if (aiVal > max) max = +(aiVal + grinder.dialStepFine).toFixed(dec);
@@ -587,4 +599,350 @@ export function getDefaultDoseForMode(
     return saved != null ? Number(saved) : m.recommendedDoseG;
   }
   return state.prefs?.dripDoseG != null ? Number(state.prefs.dripDoseG) : 18;
+}
+
+export function fmtDoseG(n: number): string {
+  const rounded = Math.round(n * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+export interface DoseGuideResult {
+  recommendedG: number;
+  rangeG: [number, number];
+  sourceLabel: string;
+  reason: string;
+  statusTone: 'optimal' | 'sweetspot' | 'adjust';
+  statusText: string;
+  cautionNote?: string;
+  isExactMatch: boolean;
+  inSweetSpot: boolean;
+}
+
+function finalizeDoseGuide(params: {
+  mode: BrewMode;
+  pourMethod: PourMethodId;
+  currentDoseG: number;
+  recommendedG: number;
+  rangeG: [number, number];
+  sourceLabel: string;
+  reason: string;
+  customCaution?: string;
+}): DoseGuideResult {
+  const { mode, pourMethod, currentDoseG, recommendedG, rangeG, sourceLabel, reason, customCaution } = params;
+  const tol = mode === 'espresso' ? 0.35 : 0.5;
+  const isExactMatch = Math.abs(currentDoseG - recommendedG) <= tol;
+  const inSweetSpot = isExactMatch || (currentDoseG >= rangeG[0] - 0.05 && currentDoseG <= rangeG[1] + 0.05);
+  const statusTone: DoseGuideResult['statusTone'] = isExactMatch ? 'optimal' : inSweetSpot ? 'sweetspot' : 'adjust';
+
+  const recStr = `${fmtDoseG(recommendedG)}g`;
+  const rangeStr = `${fmtDoseG(rangeG[0])}~${fmtDoseG(rangeG[1])}g`;
+
+  let statusText = '';
+  if (isExactMatch) {
+    statusText = `최적 권장량 ${recStr} 적용됨`;
+  } else if (inSweetSpot) {
+    statusText = `스윗스팟 범위 내 (${rangeStr} · 권장 ${recStr})`;
+  } else if (currentDoseG < rangeG[0]) {
+    statusText = `권장 ${recStr} · 스윗스팟(${rangeStr})보다 적음`;
+  } else {
+    statusText = `권장 ${recStr} · 스윗스팟(${rangeStr})보다 많음`;
+  }
+
+  let cautionNote = customCaution;
+  if (!inSweetSpot && !cautionNote) {
+    if (mode === 'drip') {
+      if (currentDoseG < rangeG[0]) {
+        cautionNote = `현재 ${fmtDoseG(currentDoseG)}g은 원두 베드가 얕아 물이 빠르게 빠지며 연하거나 산미가 튀기 쉽습니다.`;
+      } else if (pourMethod === 'simpledrip') {
+        cautionNote = `현재 ${fmtDoseG(currentDoseG)}g은 총 물양이 250ml를 넘어 심플드립 상단 수조 용량을 초과할 수 있습니다.`;
+      } else {
+        cautionNote = `현재 ${fmtDoseG(currentDoseG)}g은 원두층이 두꺼워 배수가 느려지고 후반부 쓴맛·텁텁함이 강해질 수 있습니다.`;
+      }
+    } else {
+      if (currentDoseG < rangeG[0]) {
+        cautionNote = `현재 ${fmtDoseG(currentDoseG)}g은 바스켓 상단 공간이 남아 채널링(물길 쏠림)과 묽은 과소추출이 생기기 쉽습니다.`;
+      } else {
+        cautionNote = `현재 ${fmtDoseG(currentDoseG)}g은 바스켓 과충전으로 샤워스크린 간섭 및 과압·떫은맛이 날 수 있습니다.`;
+      }
+    }
+  }
+
+  return {
+    recommendedG,
+    rangeG,
+    sourceLabel,
+    reason,
+    statusTone,
+    statusText,
+    cautionNote,
+    isExactMatch,
+    inSweetSpot
+  };
+}
+
+/**
+ * 장비 물리 구조(드리퍼 크기·심플드립 수조·포터필터 바스켓 규격) + 원두 배전도 기반 최적 원두량 가이드
+ */
+export function computeEquipmentDoseGuide(params: {
+  mode: BrewMode;
+  dripperId: string;
+  dripperName?: string;
+  pourMethod: PourMethodId;
+  machine?: EspressoMachine | null;
+  bean?: Bean;
+  currentDoseG: number;
+}): DoseGuideResult {
+  const { mode, dripperId, dripperName, pourMethod, machine, bean, currentDoseG } = params;
+  const roast = bean?.roastLevel || '';
+  const proc = bean?.process || '';
+  const isStrictLight = roast.includes('약배전') && !roast.includes('중약');
+  const isDarkOrDecaf =
+    (roast.includes('강배전') && !roast.includes('중강')) ||
+    proc.includes('디카페인') ||
+    /decaf/i.test(proc);
+
+  if (mode === 'espresso') {
+    const is51mm = Boolean(machine && (machine.portafilterMm <= 51 || machine.id === 'm_poppress2'));
+    if (is51mm) {
+      return finalizeDoseGuide({
+        mode,
+        pourMethod,
+        currentDoseG,
+        recommendedG: 15,
+        rangeG: [14, 16],
+        sourceLabel: '팝앤프레스 51mm 최적 규격',
+        reason: '51mm 딥 바스켓 물리 한계(14~16g) 기준 15g에서 피스톤 압력과 단맛·크레마 밀도가 가장 이상적입니다.',
+        customCaution:
+          currentDoseG > 16
+            ? `51mm 바스켓에 ${fmtDoseG(currentDoseG)}g은 과충전되어 피스톤 과부하 및 퍽 스크린 간섭이 발생합니다 (15g 강력 권장).`
+            : undefined
+      });
+    }
+
+    const baseEsp = machine?.recommendedDoseG || 18;
+    const mName = machine?.name ? machine.name.split(' ')[0] : '58mm';
+    if (isStrictLight) {
+      return finalizeDoseGuide({
+        mode,
+        pourMethod,
+        currentDoseG,
+        recommendedG: +(baseEsp + 0.5).toFixed(1),
+        rangeG: [baseEsp, +(baseEsp + 1.5).toFixed(1)],
+        sourceLabel: `${mName} 58mm · 약배전 보정`,
+        reason: `밀도가 높은 약배전 원두는 바스켓 부피가 줄어들어 ${fmtDoseG(baseEsp + 0.5)}g 도징 시 헤드스페이스와 단맛 수율이 더 좋아집니다.`
+      });
+    }
+    if (isDarkOrDecaf) {
+      return finalizeDoseGuide({
+        mode,
+        pourMethod,
+        currentDoseG,
+        recommendedG: baseEsp,
+        rangeG: [+(baseEsp - 1).toFixed(1), +(baseEsp + 0.5).toFixed(1)],
+        sourceLabel: `${mName} 58mm · 배전/디카페인 보정`,
+        reason: `부피 팽창이 큰 강배전·디카페인 원두는 ${fmtDoseG(baseEsp)}g 이하로 담아야 스크린 간섭과 탄 쓴맛 없이 깔끔합니다.`
+      });
+    }
+    return finalizeDoseGuide({
+      mode,
+      pourMethod,
+      currentDoseG,
+      recommendedG: baseEsp,
+      rangeG: [+(baseEsp - 0.5).toFixed(1), +(baseEsp + 1).toFixed(1)],
+      sourceLabel: `${mName} 58mm 더블 표준`,
+      reason: '58mm 더블 바스켓의 적정 헤드스페이스와 9bar 저항을 형성해 단맛·바디감이 가장 풍부해지는 정량입니다.'
+    });
+  }
+
+  // 핸드드립 모드
+  if (pourMethod === 'simpledrip') {
+    return finalizeDoseGuide({
+      mode,
+      pourMethod,
+      currentDoseG,
+      recommendedG: 15,
+      rangeG: [14, 16],
+      sourceLabel: '심플드립 250ml 수조 스윗스팟',
+      reason: '심플드립 상단 물통(최대 250ml) 안에서 1:16 추출수(240ml)가 넘침 없이 맞아떨어지는 최적 용량입니다.'
+    });
+  }
+
+  if (dripperId === 'kalita185') {
+    return finalizeDoseGuide({
+      mode,
+      pourMethod,
+      currentDoseG,
+      recommendedG: 20,
+      rangeG: [20, 25],
+      sourceLabel: '칼리타 185 플랫베드 스윗스팟',
+      reason: '넓은 185 바닥면은 20g 이상에서 적정 원두층 두께가 확보되어 채널링 없이 단맛과 바디감이 깊어집니다.'
+    });
+  }
+  if (dripperId === 'kalita155') {
+    return finalizeDoseGuide({
+      mode,
+      pourMethod,
+      currentDoseG,
+      recommendedG: 15,
+      rangeG: [15, 18],
+      sourceLabel: '칼리타 155 1컵 스윗스팟',
+      reason: '소형 155 바스켓에서 수위 넘침 없이 균일한 플랫베드 높이를 유지해 단맛 밸런스가 가장 좋은 용량입니다.'
+    });
+  }
+  if (dripperId === 'bluebottle') {
+    return finalizeDoseGuide({
+      mode,
+      pourMethod,
+      currentDoseG,
+      recommendedG: 22,
+      rangeG: [18, 24],
+      sourceLabel: '블루보틀 드리퍼 공식 스윗스팟',
+      reason: '40개 모세관 리브 유속과 대나무 필터 두께가 블루보틀 공식 싱글컵 규격(22g : 350ml)에서 가장 맛있게 작동합니다.'
+    });
+  }
+  if (dripperId === 'v60') {
+    return finalizeDoseGuide({
+      mode,
+      pourMethod,
+      currentDoseG,
+      recommendedG: 15,
+      rangeG: [15, 20],
+      sourceLabel: '하리오 V60 1~2컵 스윗스팟',
+      reason: '원뿔 리브의 빠른 유속을 살리는 1컵 정량(15g · 호프만/공식) ~ 20g(4:6 메서드) 구간이 가장 선명하고 깔끔합니다.'
+    });
+  }
+  if (dripperId === 'clever') {
+    return finalizeDoseGuide({
+      mode,
+      pourMethod,
+      currentDoseG,
+      recommendedG: 16,
+      rangeG: [15, 20],
+      sourceLabel: '클레버 침출 스윗스팟',
+      reason: '침출 챔버의 열 보존율과 서버 배수 속도가 가장 조화롭게 유지되는 1인 표준 도징량입니다.'
+    });
+  }
+
+  return finalizeDoseGuide({
+    mode,
+    pourMethod,
+    currentDoseG,
+    recommendedG: 16,
+    rangeG: [15, 20],
+    sourceLabel: `${dripperName || '드리퍼'} 권장 스윗스팟`,
+    reason: '1~2컵 추출에서 원두 베드 두께와 추출 수율이 가장 안정적인 표준 원두량입니다.'
+  });
+}
+
+/**
+ * 선택된 레시피(공식·프리셋·커스텀·실시간 AI 레시피) 기준 최적 원두량 가이드
+ */
+export function computeRecipeDoseGuide(params: {
+  recipe: Recipe;
+  mode: BrewMode;
+  dripperId: string;
+  pourMethod: PourMethodId;
+  machine?: EspressoMachine | null;
+  bean?: Bean;
+  currentDoseG: number;
+}): DoseGuideResult {
+  const { recipe, mode, dripperId, pourMethod, machine, bean, currentDoseG } = params;
+  const is51mm = Boolean(mode === 'espresso' && machine && (machine.portafilterMm <= 51 || machine.id === 'm_poppress2'));
+
+  // 1. 실시간 Gemini AI 레시피
+  if (recipe.isAiGenerated) {
+    if (typeof recipe.aiRecommendedDoseG === 'number' && !Number.isNaN(recipe.aiRecommendedDoseG) && recipe.aiRecommendedDoseG > 0) {
+      let recG = +recipe.aiRecommendedDoseG.toFixed(1);
+      let rangeG: [number, number];
+      if (is51mm) {
+        recG = Math.max(14, Math.min(16, recG > 16 ? 15 : recG));
+        rangeG = [14, 16];
+      } else if (mode === 'espresso') {
+        rangeG = [Math.max(10, +(recG - 1).toFixed(1)), +(recG + 1).toFixed(1)];
+      } else if (pourMethod === 'simpledrip') {
+        recG = Math.max(13, Math.min(16, recG));
+        rangeG = [14, 16];
+      } else {
+        rangeG = [Math.max(10, Math.round(recG - 2)), Math.round(recG + 2)];
+      }
+      return finalizeDoseGuide({
+        mode,
+        pourMethod,
+        currentDoseG,
+        recommendedG: recG,
+        rangeG,
+        sourceLabel: 'AI 바리스타 최적 도징',
+        reason:
+          recipe.aiDoseAdvice ||
+          '현재 원두의 배전도·가공방식과 장비 바스켓 규격을 분석해 AI 바리스타가 제안한 가장 맛있는 원두량입니다.'
+      });
+    }
+    return computeEquipmentDoseGuide({
+      mode,
+      dripperId,
+      pourMethod,
+      machine,
+      bean,
+      currentDoseG
+    });
+  }
+
+  // 2. 에스프레소 + 팝앤프레스 51mm 조합은 물리 바스켓 규격(14~16g)을 최우선 보호
+  if (mode === 'espresso' && is51mm) {
+    const rec51 =
+      recipe.id === 'r_esp_declining'
+        ? recipe.doseG
+        : recipe.id === 'r_esp_ristretto' || recipe.id === 'r_esp_flatwhite'
+          ? 15.5
+          : recipe.id === 'r_esp_allonge'
+            ? 14.5
+            : 15;
+    return finalizeDoseGuide({
+      mode,
+      pourMethod,
+      currentDoseG,
+      recommendedG: rec51,
+      rangeG: [14, 16],
+      sourceLabel: recipe.id === 'r_esp_declining' ? '팝앤프레스 공식 권장량' : '51mm 바스켓 맞춤 최적량',
+      reason:
+        recipe.id === 'r_esp_declining' && recipe.doseReason
+          ? recipe.doseReason
+          : `${recipe.title} 프로파일을 팝앤프레스 51mm 바스켓(14~16g 한계)에서 과압 없이 가장 맛있게 내리는 용량입니다.`
+    });
+  }
+
+  // 3. 공식·초보자·챔피언십·커스텀 레시피
+  const recG = recipe.doseG || (mode === 'espresso' ? machine?.recommendedDoseG || 18 : 16);
+  const defaultSpread = mode === 'espresso' ? 1 : 2;
+  const rangeG: [number, number] = recipe.sweetSpotRangeG || [
+    Math.max(5, +(recG - defaultSpread).toFixed(1)),
+    +(recG + defaultSpread).toFixed(1)
+  ];
+
+  let sourceLabel = '레시피 최적 원두량';
+  if (recipe.isCustom) {
+    sourceLabel = '커스텀 레시피 기준량';
+  } else if (mode === 'drip') {
+    if (recipe.dripTier === 'official') sourceLabel = '공식 가이드 설계 원두량';
+    else if (recipe.dripTier === 'championship') sourceLabel = '챔피언십 레시피 최적량';
+    else sourceLabel = '레시피 권장 스윗스팟';
+  } else {
+    sourceLabel = '58mm 레시피 최적 도징';
+  }
+
+  const reason =
+    recipe.doseReason ||
+    (mode === 'drip'
+      ? `${recipe.title}의 분할 푸어 유속과 목표 수율이 가장 균형 있게 나오는 기준 원두량입니다.`
+      : `${recipe.title}의 압력 프로파일과 크레마 밀도가 가장 안정적으로 구현되는 기준 도징량입니다.`);
+
+  return finalizeDoseGuide({
+    mode,
+    pourMethod,
+    currentDoseG,
+    recommendedG: recG,
+    rangeG,
+    sourceLabel,
+    reason
+  });
 }
