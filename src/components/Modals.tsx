@@ -639,6 +639,517 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
   );
 };
 
+const PROCESS_OPTIONS = ['워시드', '내추럴', '허니', '애너로빅', '디카페인'];
+const ROAST_LEVEL_OPTIONS = ['약배전', '중약배전', '중배전', '중강배전', '강배전'];
+
+const EditBeanModal: React.FC<{ beanId: string }> = ({ beanId }) => {
+  const { state, closeModal, updateBean, openSettings, showToast } = useBrew();
+  const bean = state.beans.find((b) => b.id === beanId);
+
+  const [name, setName] = useState(bean?.name || '');
+  const [roastery, setRoastery] = useState(bean?.roastery || '');
+  const [origin, setOrigin] = useState(bean?.origin || '');
+  const [process, setProcess] = useState(bean?.process || '워시드');
+  const [roastLevel, setRoastLevel] = useState(bean?.roastLevel || '중약배전');
+  const [roastDate, setRoastDate] = useState(bean?.roastDate || new Date().toISOString().slice(0, 10));
+  const [totalGrams, setTotalGrams] = useState(String(bean?.totalGrams ?? 200));
+  const [remainingGrams, setRemainingGrams] = useState(String(bean?.remainingGrams ?? 200));
+  const [isFrozen, setIsFrozen] = useState(Boolean(bean?.isFrozen));
+  const [notesText, setNotesText] = useState((bean?.flavorNotes || []).join(', '));
+  const [sourceUrl, setSourceUrl] = useState(bean?.sourceUrl || '');
+  const [nextDialInNote, setNextDialInNote] = useState(bean?.nextDialInNote || '');
+  const [clearSavedDialIn, setClearSavedDialIn] = useState(false);
+
+  const [aiAnalyzing, setAiAnalyzing] = useState(false);
+  const [analyzingUrl, setAnalyzingUrl] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
+  const [statusTone, setStatusTone] = useState<'ok' | 'warn'>('ok');
+  const [imageItems, setImageItems] = useState<Array<{ file: File; previewUrl: string }>>([]);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const hasGeminiKey = Boolean(getSavedGeminiApiKey());
+
+  useEffect(() => {
+    return () => {
+      imageItems.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (!bean) {
+    return (
+      <ModalShell title="원두 수정" onClose={closeModal}>
+        <div className="text-xs text-[#9a9aa6] py-4 text-center">해당 원두를 찾을 수 없습니다.</div>
+      </ModalShell>
+    );
+  }
+
+  const processChoices = PROCESS_OPTIONS.includes(process) ? PROCESS_OPTIONS : [process, ...PROCESS_OPTIONS];
+  const roastChoices = ROAST_LEVEL_OPTIONS.includes(roastLevel)
+    ? ROAST_LEVEL_OPTIONS
+    : [roastLevel, ...ROAST_LEVEL_OPTIONS];
+
+  const currentNotesList = notesText
+    .split(/[,·/|#]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const toggleNoteChip = (chip: string) => {
+    if (currentNotesList.includes(chip)) {
+      setNotesText(currentNotesList.filter((n) => n !== chip).join(', '));
+    } else {
+      setNotesText([...currentNotesList, chip].join(', '));
+    }
+  };
+
+  const appendImages = (fileList: FileList | File[]) => {
+    const incoming = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
+    if (incoming.length === 0) return;
+    setImageItems((prev) => {
+      const remain = Math.max(0, 4 - prev.length);
+      const next = incoming.slice(0, remain).map((file) => ({
+        file,
+        previewUrl: URL.createObjectURL(file)
+      }));
+      return [...prev, ...next];
+    });
+  };
+
+  const removeImageAt = (idx: number) => {
+    setImageItems((prev) => {
+      const target = prev[idx];
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((_, i) => i !== idx);
+    });
+  };
+
+  const applyParsedToForm = (parsed: ReturnType<typeof parseBeanFromTextAndUrl>, msg: string, tone: 'ok' | 'warn') => {
+    if (parsed.name) setName(parsed.name);
+    if (parsed.roastery) setRoastery(parsed.roastery);
+    if (parsed.origin) setOrigin(parsed.origin);
+    if (parsed.process) setProcess(parsed.process);
+    if (parsed.roastLevel) setRoastLevel(parsed.roastLevel);
+    if (parsed.grams) {
+      setTotalGrams(String(parsed.grams));
+    }
+    if (parsed.notes.length > 0) setNotesText(parsed.notes.join(', '));
+    if (parsed.sourceUrl) setSourceUrl(parsed.sourceUrl);
+    setStatusTone(tone);
+    setStatusMsg(msg);
+  };
+
+  const handleReanalyzeImages = async () => {
+    const apiKey = getSavedGeminiApiKey();
+    if (!apiKey) {
+      showToast('설정 탭에서 무료 Gemini API 키를 먼저 등록해 주세요');
+      return;
+    }
+    if (imageItems.length === 0) {
+      showToast('분석할 원두 봉투 사진이나 캡처 이미지를 선택해 주세요');
+      return;
+    }
+    setAiAnalyzing(true);
+    setStatusTone('ok');
+    setStatusMsg(`AI가 이미지 ${imageItems.length}장에서 원두 정보를 읽어오는 중...`);
+    try {
+      const res = await analyzeBeanImagesWithGemini(
+        imageItems.map((i) => i.file),
+        apiKey,
+        sourceUrl.trim()
+      );
+      applyParsedToForm(res.parsed, '✓ AI가 이미지에서 원두 정보를 채웠습니다. 확인 후 저장해 주세요.', 'ok');
+    } catch (err) {
+      setStatusTone('warn');
+      setStatusMsg(err instanceof Error ? err.message : '이미지 AI 분석 중 오류가 발생했습니다.');
+    } finally {
+      setAiAnalyzing(false);
+    }
+  };
+
+  const handleReanalyzeUrl = async () => {
+    const clean = sourceUrl.trim();
+    if (!clean) {
+      showToast('분석할 상품 URL을 입력해 주세요');
+      return;
+    }
+    setAnalyzingUrl(true);
+    setStatusTone('ok');
+    setStatusMsg('상품 페이지 정보를 불러오는 중...');
+    const res = await tryFetchBeanMetadata(clean);
+    setAnalyzingUrl(false);
+    if (res.fetched) {
+      applyParsedToForm(res.parsed, '✓ 상품 페이지에서 원두 정보를 불러왔습니다.', 'ok');
+    } else {
+      applyParsedToForm(
+        res.parsed,
+        '⚠ 외부 접속이 제한된 페이지입니다. 위 사진 AI 분석에 캡처 이미지를 올리면 정확히 추출됩니다.',
+        'warn'
+      );
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) {
+      showToast('원두 이름을 입력해 주세요');
+      return;
+    }
+    const parsedRemaining = Math.max(0, +(Number(remainingGrams) || 0).toFixed(1));
+    const parsedTotal = Math.max(1, Math.max(parsedRemaining, Number(totalGrams) || bean.totalGrams || 200));
+    const flavorNotes = notesText
+      .split(/[,·/|#]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    updateBean(bean.id, {
+      name: name.trim(),
+      roastery: roastery.trim() || '로스터리',
+      origin: origin.trim() || '싱글 오리진',
+      process,
+      roastLevel,
+      roastDate,
+      totalGrams: parsedTotal,
+      remainingGrams: parsedRemaining,
+      isFrozen,
+      sourceUrl: sourceUrl.trim() || undefined,
+      flavorNotes,
+      nextDialInNote: clearSavedDialIn ? '' : nextDialInNote.trim(),
+      ...(clearSavedDialIn ? { nextDialIn: null } : {})
+    });
+  };
+
+  return (
+    <ModalShell
+      title="원두 정보 수정"
+      subtitle="배전도나 가공방식을 변경하면 현재 선택된 원두의 권장 수온·분쇄도도 자동으로 맞춰집니다."
+      onClose={closeModal}
+    >
+      {/* Optional AI / URL Re-fill */}
+      <details className="text-xs">
+        <summary className="cursor-pointer font-semibold text-[var(--bn-muted)] hover:text-[var(--bn-ink)] select-none">
+          📷 봉투 사진 AI · 상품 URL로 정보 다시 채우기 (선택)
+        </summary>
+        <div className="mt-2.5 pt-2.5 border-t space-y-2.5" style={{ borderColor: 'var(--bn-border)' }}>
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            onChange={(e) => {
+              if (e.target.files) appendImages(e.target.files);
+              e.target.value = '';
+            }}
+            className="hidden"
+          />
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={(e) => {
+              if (e.target.files) appendImages(e.target.files);
+              e.target.value = '';
+            }}
+            className="hidden"
+          />
+          {!hasGeminiKey ? (
+            <button
+              type="button"
+              onClick={() => {
+                closeModal();
+                openSettings('integrations');
+              }}
+              className="bn-btn-ghost w-full py-2 text-xs font-semibold"
+            >
+              <IconSettings size={13} />
+              <span>설정에서 무료 Gemini API 키 등록 후 사진 AI 분석 사용 →</span>
+            </button>
+          ) : (
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={aiAnalyzing || imageItems.length >= 4}
+                  onClick={() => cameraInputRef.current?.click()}
+                  className="bn-btn-ghost py-2 px-3 text-xs font-semibold disabled:opacity-40"
+                >
+                  <IconCamera size={14} />
+                  <span>카메라 촬영</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={aiAnalyzing || imageItems.length >= 4}
+                  onClick={() => imageInputRef.current?.click()}
+                  className="bn-btn-ghost py-2 px-3 text-xs font-semibold disabled:opacity-40"
+                >
+                  <IconImage size={14} />
+                  <span>갤러리 · 캡처</span>
+                </button>
+              </div>
+              {imageItems.length > 0 && (
+                <div className="grid grid-cols-4 gap-2">
+                  {imageItems.map((item, idx) => (
+                    <div
+                      key={item.previewUrl}
+                      className="relative aspect-square rounded overflow-hidden border border-white/[0.12] bg-[#0a0a0c]"
+                    >
+                      <img src={item.previewUrl} alt={`이미지 ${idx + 1}`} className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => removeImageAt(idx)}
+                        className="absolute top-1 right-1 w-5 h-5 rounded bg-black/80 text-white text-[10px] flex items-center justify-center cursor-pointer"
+                        aria-label="이미지 제거"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <button
+                type="button"
+                disabled={aiAnalyzing || imageItems.length === 0}
+                onClick={handleReanalyzeImages}
+                className="bn-btn-accent w-full py-2 text-xs font-bold disabled:opacity-40"
+              >
+                <IconSparkles size={14} />
+                <span>{aiAnalyzing ? 'AI 판독 중...' : `사진 AI로 항목 채우기 (${imageItems.length}장)`}</span>
+              </button>
+            </div>
+          )}
+          {statusMsg && (
+            <div
+              className="text-xs leading-relaxed"
+              style={{ color: statusTone === 'ok' ? 'var(--bn-sage)' : 'var(--bn-warn)' }}
+            >
+              {statusMsg}
+            </div>
+          )}
+        </div>
+      </details>
+
+      <form onSubmit={handleSubmit} className="space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">원두명 *</label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="예: 에티오피아 예가체프 워시드"
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+              required
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">로스터리</label>
+            <input
+              type="text"
+              value={roastery}
+              onChange={(e) => setRoastery(e.target.value)}
+              placeholder="예: 프릳츠 커피"
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">원산지</label>
+            <input
+              type="text"
+              value={origin}
+              onChange={(e) => setOrigin(e.target.value)}
+              placeholder="에티오피아"
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">가공방식</label>
+            <select
+              value={process}
+              onChange={(e) => setProcess(e.target.value)}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1"
+            >
+              {processChoices.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">배전도</label>
+            <select
+              value={roastLevel}
+              onChange={(e) => setRoastLevel(e.target.value)}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1"
+            >
+              {roastChoices.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">로스팅 일자</label>
+            <input
+              type="date"
+              value={roastDate}
+              onChange={(e) => setRoastDate(e.target.value)}
+              className="bn-input w-full px-2 py-1.5 text-xs mt-1"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">현재 잔여량 (g)</label>
+            <input
+              type="number"
+              min={0}
+              max={5000}
+              step="0.5"
+              value={remainingGrams}
+              onChange={(e) => setRemainingGrams(e.target.value)}
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1 tabular font-bold"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-[#8e8e98]">총 용량 (g)</label>
+            <input
+              type="number"
+              min={1}
+              max={5000}
+              step="1"
+              value={totalGrams}
+              onChange={(e) => setTotalGrams(e.target.value)}
+              className="bn-input w-full px-2.5 py-1.5 text-xs mt-1 tabular"
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <label className="inline-flex items-center gap-2 text-xs text-[#f5f5f3] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={isFrozen}
+              onChange={(e) => setIsFrozen(e.target.checked)}
+              className="accent-[var(--bn-accent)] w-4 h-4"
+            />
+            <span>❄️ 냉동 보관 중 (에이징 정지)</span>
+          </label>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() =>
+                setRemainingGrams(String(Math.max(0, +((Number(remainingGrams) || 0) - 18).toFixed(1))))
+              }
+              className="bn-pill px-2.5 py-1 text-[11px] tabular"
+            >
+              -18g 차감
+            </button>
+            <button
+              type="button"
+              onClick={() => setRemainingGrams(totalGrams)}
+              className="bn-pill px-2.5 py-1 text-[11px]"
+            >
+              총용량으로 리필
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="text-[11px] text-[#8e8e98]">컵노트 / 맛 (쉼표로 구분)</label>
+          <input
+            type="text"
+            value={notesText}
+            onChange={(e) => setNotesText(e.target.value)}
+            placeholder="예: 자스민, 복숭아, 베르가못"
+            className="bn-input w-full px-2.5 py-1.5 text-xs"
+          />
+          <div className="flex flex-wrap gap-1.5 pt-0.5">
+            {FLAVOR_CHIPS.map((chip) => {
+              const active = currentNotesList.includes(chip);
+              return (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => toggleNoteChip(chip)}
+                  className={`bn-pill px-2.5 py-1 text-[11px] ${active ? 'active' : ''}`}
+                >
+                  #{chip}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <label className="text-[11px] text-[#8e8e98]">판매 페이지 / 참고 URL (선택)</label>
+          <div className="flex gap-1.5 mt-1">
+            <input
+              type="url"
+              value={sourceUrl}
+              onChange={(e) => setSourceUrl(e.target.value)}
+              placeholder="https://smartstore.naver.com/..."
+              className="bn-input flex-1 px-2.5 py-1.5 text-xs"
+            />
+            {sourceUrl.trim() && (
+              <button
+                type="button"
+                disabled={analyzingUrl}
+                onClick={handleReanalyzeUrl}
+                className="bn-btn-ghost px-2.5 py-1.5 text-[11px] font-semibold shrink-0"
+              >
+                {analyzingUrl ? '분석 중...' : 'URL 분석'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-[11px] text-[#8e8e98]">다음 추출 메모 (선택)</label>
+            {(bean.nextDialIn || nextDialInNote) && !clearSavedDialIn && (
+              <button
+                type="button"
+                onClick={() => {
+                  setClearSavedDialIn(true);
+                  setNextDialInNote('');
+                }}
+                className="text-[11px] text-[#9a9aa6] hover:text-[var(--bn-accent)] cursor-pointer"
+              >
+                저장된 피드백 세팅 초기화
+              </button>
+            )}
+          </div>
+          <input
+            type="text"
+            value={nextDialInNote}
+            onChange={(e) => {
+              setClearSavedDialIn(false);
+              setNextDialInNote(e.target.value);
+            }}
+            placeholder="예: 칼리타 185 · 10.8 눈금 · 93°C 추천"
+            className="bn-input w-full px-2.5 py-1.5 text-xs mt-1"
+          />
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-white/[0.06]">
+          <button type="button" onClick={closeModal} className="bn-btn-ghost px-3.5 py-2 text-xs">
+            취소
+          </button>
+          <button type="submit" className="bn-btn-accent px-4 py-2 text-xs font-bold">
+            수정 저장
+          </button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+};
+
 const AddGrinderModal: React.FC = () => {
   const { closeModal, addGrinder, showToast } = useBrew();
   const [name, setName] = useState('');
@@ -2115,6 +2626,8 @@ export const Modals: React.FC = () => {
           initialTitle={modal.initialTitle}
         />
       );
+    case 'editBean':
+      return <EditBeanModal beanId={modal.beanId} />;
     case 'addGrinder':
       return <AddGrinderModal />;
     case 'addMachine':

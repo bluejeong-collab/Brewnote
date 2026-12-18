@@ -166,6 +166,7 @@ interface BrewContextValue {
 
   // Gear & CRUD
   addBean: (bean: Bean) => void;
+  updateBean: (beanId: string, patch: Partial<Bean>) => void;
   deleteBean: (beanId: string) => void;
   toggleBeanFrozen: (beanId: string) => void;
   addGrinder: (g: Grinder) => void;
@@ -1977,19 +1978,71 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     addBean: (bean) => {
       let recTemp = 92;
+      const stampedBean: Bean = {
+        ...bean,
+        updatedAt: new Date().toISOString()
+      };
       updateState((d) => {
-        d.beans.unshift(bean);
-        d.session.beanId = bean.id;
+        d.beans.unshift(stampedBean);
+        d.session.beanId = stampedBean.id;
         d.session.appliedDialIn = null;
         const rec = getEffectiveRecipeFor(d);
         const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
         const m = d.session.mode === 'espresso' ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0] : null;
-        recTemp = computeRecommendedTempC(bean, d.session.mode, rec, m).tempC;
+        recTemp = computeRecommendedTempC(stampedBean, d.session.mode, rec, m).tempC;
         d.session.tempC = recTemp;
-        d.session.grinderValue = getRecipeGrindSpec(g, rec, m, bean, d.session.doseG).start;
+        d.session.grinderValue = getRecipeGrindSpec(g, rec, m, stampedBean, d.session.doseG).start;
       });
       setModal(null);
       showToast(`${bean.name} 등록 완료 · 권장 수온 ${recTemp}°C 적용됨`);
+    },
+
+    updateBean: (beanId, patch) => {
+      let toastMsg = '원두 정보가 수정되었습니다';
+      updateState((d) => {
+        const idx = d.beans.findIndex((b) => b.id === beanId);
+        if (idx === -1) return;
+        const prev = d.beans[idx];
+        const roastOrProcessChanged =
+          (patch.roastLevel !== undefined && patch.roastLevel !== prev.roastLevel) ||
+          (patch.process !== undefined && patch.process !== prev.process);
+
+        const nextTotal =
+          patch.totalGrams !== undefined ? Math.max(1, Number(patch.totalGrams) || prev.totalGrams) : prev.totalGrams;
+        const nextRemaining =
+          patch.remainingGrams !== undefined
+            ? Math.max(0, +(Number(patch.remainingGrams) || 0).toFixed(1))
+            : prev.remainingGrams;
+
+        const updated: Bean = {
+          ...prev,
+          ...patch,
+          id: prev.id,
+          totalGrams: Math.max(nextTotal, nextRemaining),
+          remainingGrams: nextRemaining,
+          updatedAt: new Date().toISOString()
+        };
+        d.beans[idx] = updated;
+        toastMsg = `✓ "${updated.name}" 원두 정보가 수정되었습니다`;
+
+        if (d.session.beanId === beanId && !d.session.timerRunning) {
+          if (roastOrProcessChanged) {
+            d.session.liveAiRecipe = null;
+            const rec = getEffectiveRecipeFor(d);
+            const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
+            const m =
+              d.session.mode === 'espresso'
+                ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0]
+                : null;
+            const recTemp = computeRecommendedTempC(updated, d.session.mode, rec, m).tempC;
+            d.session.tempC = recTemp;
+            d.session.grinderValue = getRecipeGrindSpec(g, rec, m, updated, d.session.doseG).start;
+            toastMsg = `✓ "${updated.name}" 수정 완료 · 권장 수온 ${recTemp}°C 및 분쇄도 자동 갱신`;
+          }
+        }
+      });
+      setModal(null);
+      showToast(toastMsg);
     },
 
     deleteBean: (beanId) => {
@@ -2009,7 +2062,10 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     toggleBeanFrozen: (beanId) => {
       updateState((d) => {
         const b = d.beans.find((x) => x.id === beanId);
-        if (b) b.isFrozen = !b.isFrozen;
+        if (b) {
+          b.isFrozen = !b.isFrozen;
+          b.updatedAt = new Date().toISOString();
+        }
       });
     },
 

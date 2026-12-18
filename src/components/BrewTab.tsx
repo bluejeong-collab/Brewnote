@@ -665,10 +665,17 @@ export const BrewTab: React.FC = () => {
                 Math.min(100, Math.round((bean.remainingGrams / Math.max(1, bean.totalGrams)) * 100))
               );
               return (
-                <button
+                <div
                   key={bean.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => handleSelectBeanGuided(bean.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleSelectBeanGuided(bean.id);
+                    }
+                  }}
                   className={`bn-glass-option text-left p-3.5 ${selected ? 'active' : ''}`}
                 >
                   <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -697,9 +704,21 @@ export const BrewTab: React.FC = () => {
                     >
                       {fresh.label}
                     </span>
-                    <span className="text-xs tabular text-[#9a9aa6]">
-                      {bean.remainingGrams}g / {bean.totalGrams}g
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs tabular text-[#9a9aa6]">
+                        {bean.remainingGrams}g / {bean.totalGrams}g
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setModal({ type: 'editBean', beanId: bean.id });
+                        }}
+                        className="bn-btn-ghost px-2 py-0.5 text-[11px] font-semibold"
+                      >
+                        수정
+                      </button>
+                    </div>
                   </div>
                   <div className="text-base font-bold text-[#f5f5f3]">{bean.name}</div>
                   <div className="text-sm text-[#9a9aa6] mt-0.5">
@@ -714,7 +733,7 @@ export const BrewTab: React.FC = () => {
                       }}
                     />
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>

@@ -157,7 +157,14 @@ export const GearTab: React.FC = () => {
                   className="flex items-center justify-between gap-2 pt-2.5 border-t"
                   style={{ borderColor: 'var(--bn-border)' }}
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setModal({ type: 'editBean', beanId: b.id })}
+                      className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold"
+                    >
+                      수정
+                    </button>
                     <button
                       type="button"
                       onClick={() => toggleBeanFrozen(b.id)}

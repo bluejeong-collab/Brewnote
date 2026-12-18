@@ -161,6 +161,7 @@ export interface Bean {
   flavorNotes: string[];
   nextDialInNote: string;
   nextDialIn: BeanNextDialIn | null;
+  updatedAt?: string;
 }
 
 export interface SensoryProfile {
@@ -293,6 +294,7 @@ export interface TechniqueGuide {
 export type ActiveModal =
   | null
   | { type: 'addBean'; initialUrl?: string; initialText?: string; initialTitle?: string }
+  | { type: 'editBean'; beanId: string }
   | { type: 'addGrinder' }
   | { type: 'addMachine' }
   | { type: 'addRecipe' }
