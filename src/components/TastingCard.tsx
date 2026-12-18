@@ -15,13 +15,21 @@ const FEEDBACK_OPTIONS: Array<{ id: string; label: string; sub: string }> = [
   { id: 'balanced', label: '밸런스 우수', sub: '세팅 유지' }
 ];
 
-const SENSORY_ITEMS: Array<{ key: keyof SensoryProfile; label: string }> = [
-  { key: 'acidity', label: '산미' },
-  { key: 'sweetness', label: '단맛' },
-  { key: 'body', label: '바디' },
-  { key: 'bitterness', label: '쓴맛' },
-  { key: 'aftertaste', label: '여운' }
+const SENSORY_ITEMS: Array<{ key: keyof SensoryProfile; label: string; lowHint: string; highHint: string }> = [
+  { key: 'acidity', label: '산미', lowHint: '낮음', highHint: '화사' },
+  { key: 'sweetness', label: '단맛', lowHint: '담백', highHint: '풍부' },
+  { key: 'body', label: '바디', lowHint: '가벼움', highHint: '묵직' },
+  { key: 'bitterness', label: '쓴맛', lowHint: '없음', highHint: '강함' },
+  { key: 'aftertaste', label: '여운', lowHint: '깔끔', highHint: '길게' }
 ];
+
+const SENSORY_LEVEL_LABELS: Record<number, string> = {
+  1: '매우 약함',
+  2: '약함',
+  3: '보통',
+  4: '강함',
+  5: '매우 강함'
+};
 
 export const TastingCard: React.FC = () => {
   const {
@@ -37,7 +45,7 @@ export const TastingCard: React.FC = () => {
     setSessionPhoto,
     setSaveNextDialIn,
     saveBrewLog,
-    setTab,
+    openSettings,
     showToast
   } = useBrew();
 
@@ -71,32 +79,51 @@ export const TastingCard: React.FC = () => {
   };
 
   return (
-    <section id="tasting-card" className="bn-card p-4 sm:p-5 space-y-4 min-w-0 max-w-full overflow-hidden">
+    <section id="tasting-card" className="bn-card p-3.5 sm:p-5 space-y-4 min-w-0 max-w-full overflow-hidden">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="min-w-0">
-          <div className="text-xs uppercase tracking-[0.14em] text-[#9a9aa6] font-semibold">
+          <div className="text-[11px] uppercase tracking-[0.16em] text-[var(--bn-muted)] font-bold">
             TASTING &amp; DIAL-IN
           </div>
-          <h3 className="text-base font-bold text-[#f5f5f3] mt-0.5">맛 피드백 · 다음 추출 반영</h3>
+          <h3 className="text-base font-bold text-[#f7f7f9] mt-0.5">맛 피드백 · 다음 추출 반영</h3>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
-          {[1, 2, 3, 4, 5].map((star) => (
-            <button
-              key={star}
-              type="button"
-              onClick={() => setRating(star)}
-              className="text-2xl leading-none px-0.5 cursor-pointer transition-transform hover:scale-110"
-              style={{ color: star <= s.rating ? 'var(--bn-accent)' : '#3a3a44' }}
-              aria-label={`${star}점`}
-            >
-              ★
-            </button>
-          ))}
+        <div
+          className="flex items-center gap-1 px-2.5 py-1 rounded-full border shrink-0"
+          style={{
+            background: 'var(--bn-tile-bg)',
+            borderColor: 'var(--bn-border-strong)',
+            boxShadow: 'var(--bn-tile-rim)'
+          }}
+        >
+          {[1, 2, 3, 4, 5].map((star) => {
+            const lit = star <= s.rating;
+            return (
+              <button
+                key={star}
+                type="button"
+                onClick={() => setRating(star)}
+                className="text-xl leading-none px-0.5 cursor-pointer transition-transform hover:scale-110"
+                style={{
+                  color: lit ? '#f0b43c' : 'var(--bn-track-bg)',
+                  textShadow: lit ? '0 0 10px rgba(240, 180, 60, 0.32)' : undefined
+                }}
+                aria-label={`${star}점`}
+              >
+                ★
+              </button>
+            );
+          })}
+          <span
+            className="text-xs font-extrabold tabular ml-1 pl-1.5 border-l"
+            style={{ color: 'var(--bn-gold, #f3c66f)', borderColor: 'var(--bn-border)' }}
+          >
+            {s.rating}.0
+          </span>
         </div>
       </div>
 
       {/* 6 Taste Feedback Chips */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2">
         {FEEDBACK_OPTIONS.map((opt) => {
           const active = s.tasteFeedback === opt.id;
           return (
@@ -104,10 +131,12 @@ export const TastingCard: React.FC = () => {
               key={opt.id}
               type="button"
               onClick={() => setTasteFeedback(active ? '' : opt.id)}
-              className={`bn-pill px-3 py-2.5 text-left transition ${active ? 'active' : ''}`}
+              className={`bn-pill !flex-col !items-start !justify-center px-3 py-2.5 text-left transition ${
+                active ? 'active' : ''
+              }`}
             >
               <div className="text-sm font-bold leading-tight">{opt.label}</div>
-              <div className={`text-xs mt-0.5 ${active ? 'opacity-85' : 'text-[#8e8e98]'}`}>{opt.sub}</div>
+              <div className={`text-xs mt-0.5 ${active ? 'opacity-90' : 'text-[var(--bn-muted)]'}`}>{opt.sub}</div>
             </button>
           );
         })}
@@ -140,25 +169,117 @@ export const TastingCard: React.FC = () => {
         </div>
       )}
 
-      {/* 5 Sensory Sliders */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-3">
-        {SENSORY_ITEMS.map((item) => (
-          <div key={item.key} className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-[#b0b0ba] font-medium">{item.label}</span>
-              <span className="font-bold tabular text-[#f5f5f3]">{s.sensory[item.key]} / 5</span>
-            </div>
-            <input
-              type="range"
-              min={1}
-              max={5}
-              step={1}
-              value={s.sensory[item.key]}
-              onChange={(e) => setSensory(item.key, Number(e.target.value))}
-              className="bn-range"
-            />
-          </div>
-        ))}
+      {/* 5 Sensory Wide Inline Touch/Swipe Gauge Controls — Hairline Divider Rows + Liquid Glass Keys */}
+      <div className="bn-subcard space-y-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+          <span className="font-semibold text-[#d6d6de] shrink-0">향미 밸런스 평가</span>
+          <span className="text-[11px] text-[#8e8e98]">터치 · 좌우 드래그 (1 약함 ~ 5 강함)</span>
+        </div>
+
+        <div className="divide-y border-b" style={{ borderColor: 'var(--bn-border)' }}>
+          {SENSORY_ITEMS.map((item) => {
+            const curVal = s.sensory[item.key] || 3;
+            const updateFromPointer = (e: React.PointerEvent<HTMLDivElement>) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              if (rect.width <= 0) return;
+              const ratio = Math.max(0, Math.min(0.999, (e.clientX - rect.left) / rect.width));
+              const nextLv = Math.min(5, Math.max(1, Math.floor(ratio * 5) + 1));
+              if (nextLv !== curVal) {
+                setSensory(item.key, nextLv);
+              }
+            };
+
+            return (
+              <div
+                key={item.key}
+                className="flex items-center gap-2.5 py-2 select-none"
+                style={{ borderColor: 'var(--bn-border)' }}
+              >
+                {/* Left Flat Label Column */}
+                <div className="w-[68px] shrink-0 flex flex-col justify-center">
+                  <div className="flex items-baseline justify-between gap-1 pr-1">
+                    <span className="text-xs sm:text-sm font-bold text-[#f7f7f9]">{item.label}</span>
+                    <span
+                      className="text-xs font-extrabold tabular"
+                      style={{ color: 'var(--bn-gold, var(--bn-accent))' }}
+                    >
+                      {curVal}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-[var(--bn-muted)] leading-tight mt-0.5 truncate">
+                    {SENSORY_LEVEL_LABELS[curVal]}
+                  </div>
+                </div>
+
+                {/* Wide 5-Segment Liquid Glass Touch & Drag Keys */}
+                <div
+                  className="flex-1 grid grid-cols-5 gap-1.5 touch-pan-y cursor-pointer"
+                  onPointerDown={(e) => {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    updateFromPointer(e);
+                  }}
+                  onPointerMove={(e) => {
+                    if (e.buttons === 1 || e.pointerType === 'touch') {
+                      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        updateFromPointer(e);
+                      }
+                    }
+                  }}
+                >
+                  {[1, 2, 3, 4, 5].map((lv) => {
+                    const isFilled = lv <= curVal;
+                    const isCurrent = lv === curVal;
+                    const subHint = lv === 1 ? item.lowHint : lv === 5 ? item.highHint : '';
+                    return (
+                      <button
+                        key={lv}
+                        type="button"
+                        onClick={() => setSensory(item.key, lv)}
+                        aria-label={`${item.label} ${lv}점`}
+                        className="relative h-9 rounded-[10px] flex flex-col items-center justify-center transition-all cursor-pointer tabular"
+                        style={{
+                          background: isCurrent
+                            ? 'linear-gradient(165deg, color-mix(in srgb, var(--bn-accent) 70%, rgba(255,255,255,0.42)), var(--bn-accent))'
+                            : isFilled
+                              ? 'linear-gradient(165deg, color-mix(in srgb, var(--bn-accent) 34%, rgba(255,255,255,0.2)), var(--bn-accent-soft))'
+                              : 'var(--bn-tile-bg)',
+                          border: isCurrent
+                            ? '1px solid color-mix(in srgb, var(--bn-accent) 45%, rgba(255,255,255,0.78))'
+                            : isFilled
+                              ? '1px solid var(--bn-accent-border)'
+                              : '1px solid var(--bn-border)',
+                          boxShadow: isCurrent
+                            ? '0 6px 14px -4px color-mix(in srgb, var(--bn-accent) 52%, transparent), inset 0 1px 0.5px rgba(255,255,255,0.58)'
+                            : 'inset 0 1px 0.5px rgba(255,255,255,0.24)',
+                          color: isCurrent ? 'var(--bn-accent-fg)' : isFilled ? 'var(--bn-ink)' : 'var(--bn-muted)'
+                        }}
+                      >
+                        <span className={`text-xs leading-none ${isCurrent ? 'font-extrabold' : 'font-semibold'}`}>
+                          {lv}
+                        </span>
+                        {subHint && (
+                          <span
+                            className="text-[9px] leading-none mt-0.5"
+                            style={{
+                              color: isCurrent
+                                ? 'var(--bn-accent-fg)'
+                                : isFilled
+                                  ? 'var(--bn-ink)'
+                                  : 'var(--bn-muted)',
+                              opacity: isCurrent ? 0.92 : 0.8
+                            }}
+                          >
+                            {subHint}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {/* Flavor Chips */}
@@ -203,7 +324,7 @@ export const TastingCard: React.FC = () => {
           ) : (
             <button
               type="button"
-              onClick={() => setTab('settings')}
+              onClick={() => openSettings('integrations')}
               className="text-[11px] text-[#9a9aa6] hover:text-[#f5f5f3] inline-flex items-center gap-1 cursor-pointer"
             >
               <IconSettings size={12} />

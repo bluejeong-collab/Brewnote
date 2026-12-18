@@ -11,6 +11,7 @@ import type {
   DripTierId,
   EspressoMachine,
   EspTierId,
+  FontFamilyMode,
   FontSizeMode,
   GearSubTabId,
   Grinder,
@@ -18,8 +19,10 @@ import type {
   PourMethodId,
   Recipe,
   SensoryProfile,
+  SettingsSubTabId,
   SimMode,
-  TabId
+  TabId,
+  ThemeMode
 } from '../types';
 import { DRIPPERS, POUR_METHODS } from '../data/equipment';
 import { DEFAULT_RECIPES } from '../data/recipes';
@@ -39,7 +42,17 @@ import {
   uploadPhotoToGooglePhotos
 } from '../utils/googlePhotos';
 import { normalizeHex } from '../utils/color';
-import { playChime, releaseScreenWakeLock, requestScreenWakeLock } from '../utils/audio';
+import {
+  WAKE_LOCK_MAX_MS,
+  getWakeLockActive,
+  getWakeLockDeadlineAt,
+  isWakeLockSupported,
+  playChime,
+  releaseScreenWakeLock,
+  requestScreenWakeLock,
+  subscribeWakeLock,
+  subscribeWakeLockTimeout
+} from '../utils/audio';
 import {
   applyRemotePayloadFull,
   buildSyncPayload,
@@ -86,13 +99,19 @@ interface BrewContextValue {
   setAccent: (accent: AccentPresetId) => void;
   setCustomAccentHex: (hex: string) => void;
   setFontSize: (size: FontSizeMode) => void;
+  setFontFamily: (mode: FontFamilyMode) => void;
+  setThemeMode: (mode: ThemeMode) => void;
   setBrewStep: (step: BrewStep) => void;
   resetSavedPrefs: () => void;
   setSimMode: (mode: SimMode) => void;
   setTab: (tab: TabId) => void;
   setGearSubTab: (sub: GearSubTabId) => void;
+  setSettingsSubTab: (sub: SettingsSubTabId) => void;
+  openSettings: (sub?: SettingsSubTabId) => void;
   toggleSound: () => void;
   toggleCampingMode: () => void;
+  toggleChristmasMode: () => void;
+  toggleAuroraBg: () => void;
 
   selectBean: (beanId: string) => void;
   applyBeanDialInById: (beanId: string) => void;
@@ -122,7 +141,9 @@ interface BrewContextValue {
   setTdsPercent: (val: string) => void;
   setActualYieldG: (val: number) => void;
 
-  // Timer
+  // Timer & Screen Wake Lock
+  wakeLockActive: boolean;
+  wakeLockSupported: boolean;
   startOrPauseTimer: () => void;
   resetTimer: () => void;
   markPreInfusion: () => void;
@@ -254,6 +275,47 @@ function applyRecipeMut(draft: AppState, recipe: Recipe, keepCurrentDose = false
   s.tasteFeedback = '';
 }
 
+function getPreferredDripperIdFor(draft: AppState): string {
+  const activeDrippers = getActiveDrippersFor(draft);
+  const targetId = draft.campingMode ? 'kalita155' : 'kalita185';
+  if (activeDrippers.some((d) => d.id === targetId)) return targetId;
+  return activeDrippers[0]?.id || targetId;
+}
+
+function getPreferredMachineFor(draft: AppState): EspressoMachine {
+  const activeMachines = getActiveMachinesFor(draft);
+  const pool = activeMachines.length > 0 ? activeMachines : draft.machines;
+  if (draft.campingMode) {
+    return pool.find((m) => m.id === 'm_poppress2') || pool[0];
+  }
+  return (
+    pool.find((m) => m.isDefault && !m.isCamping) ||
+    pool.find((m) => m.id === 'm_breville920') ||
+    pool.find((m) => m.isDefault) ||
+    pool[0]
+  );
+}
+
+function getPreferredGrinderFor(draft: AppState, mode: BrewMode): Grinder {
+  const activeGrinders = getActiveGrindersFor(draft);
+  const pool = activeGrinders.length > 0 ? activeGrinders : draft.grinders;
+  if (draft.campingMode) {
+    return pool.find((g) => g.id === 'g_kultra') || pool[0];
+  }
+  if (mode === 'drip') {
+    return (
+      pool.find((g) => g.isDefaultDrip) ||
+      pool.find((g) => g.id === 'g_064s') ||
+      pool[0]
+    );
+  }
+  return (
+    pool.find((g) => g.isDefaultEspresso) ||
+    pool.find((g) => g.id === 'g_x64sd') ||
+    pool[0]
+  );
+}
+
 function resetSessionToDefaultsMut(draft: AppState): void {
   draft.brewStep = 1;
   draft.prefs = {
@@ -272,16 +334,16 @@ function resetSessionToDefaultsMut(draft: AppState): void {
   s.isIced = false;
   s.dripTier = 'all';
   s.espTier = 'all';
-  s.dripperId = DRIPPERS[0]?.id || 'bluebottle';
+  s.dripperId = getPreferredDripperIdFor(draft);
   s.pourMethod = 'kettle';
 
-  const defMachine = draft.machines.find((m) => m.isDefault) || draft.machines[0];
+  const defMachine = getPreferredMachineFor(draft);
   if (defMachine) {
     s.machineId = defMachine.id;
     s.popPressMedia = defMachine.mediaModes?.[0] || '분쇄 원두';
   }
 
-  const defGrinder = draft.grinders.find((g) => g.isDefaultDrip) || draft.grinders[0];
+  const defGrinder = getPreferredGrinderFor(draft, 'drip');
   if (defGrinder) {
     s.grinderId = defGrinder.id;
     s.grinderRpm = defGrinder.rpm || 900;
@@ -314,8 +376,8 @@ function resetSessionToDefaultsMut(draft: AppState): void {
     s.bypassWaterMl = defRec.bypassWaterMl || 0;
     s.doseG =
       curMode === 'espresso'
-        ? activeM?.recommendedDoseG ?? defRec.doseG ?? 18
-        : defRec.doseG ?? 18;
+        ? activeM?.recommendedDoseG ?? 18
+        : 18;
     s.tempC = computeRecommendedTempC(activeBean, curMode, defRec, activeM).tempC;
     if (activeG) {
       s.grinderValue = getRecipeGrindSpec(activeG, defRec, activeM, activeBean, s.doseG).start;
@@ -334,7 +396,7 @@ function resetSessionToDefaultsMut(draft: AppState): void {
   s.preInfusionSec = 0;
   s.timerRunning = false;
   s.timerFinished = false;
-  s.rating = 4;
+  s.rating = 3;
   s.tasteFeedback = '';
   s.sensory = {
     acidity: 3,
@@ -464,6 +526,7 @@ function getSyncFingerprint(s: AppState): string {
     accent: s.accent,
     customAccentHex: s.customAccentHex,
     fontSize: s.fontSize,
+    fontFamily: s.fontFamily || 'default',
     soundOn: s.soundOn,
     campingMode: s.campingMode,
     campingDrippers: s.campingDrippers,
@@ -482,6 +545,8 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [modal, setModal] = useState<ActiveModal>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [mobileTimerOpen, setMobileTimerOpen] = useState(false);
+  const [wakeLockActive, setWakeLockActive] = useState<boolean>(() => getWakeLockActive());
+  const wakeLockSupported = useMemo(() => isWakeLockSupported(), []);
   const [uploadingPhotoLogId, setUploadingPhotoLogId] = useState<string | null>(null);
   const sessionHighResPhotoRef = useRef<string | undefined>(undefined);
 
@@ -746,19 +811,59 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [showToast, updateState]
   );
 
-  // Timer interval + Wake Lock + Step Audio
+  // Subscribe to live Screen Wake Lock sentinel status, 30-min auto-timeout, & tab visibility return
+  useEffect(() => {
+    const unsub = subscribeWakeLock(setWakeLockActive);
+    const unsubTimeout = subscribeWakeLockTimeout(() => {
+      const prev = stateRef.current;
+      if (prev.session.timerRunning) {
+        const nextState: AppState = {
+          ...prev,
+          session: {
+            ...prev.session,
+            timerRunning: false,
+            timerFinished: prev.session.elapsedSec > 0 ? true : prev.session.timerFinished
+          }
+        };
+        stateRef.current = nextState;
+        setState(nextState);
+      }
+      showToast('화면 켜짐 유지가 최대 30분 경과로 자동 해제되었습니다');
+    });
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && stateRef.current.session.timerRunning) {
+        void requestScreenWakeLock({ resetTimeout: false });
+      } else if (!stateRef.current.session.timerRunning) {
+        void releaseScreenWakeLock();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      unsub();
+      unsubTimeout();
+      document.removeEventListener('visibilitychange', handleVisibility);
+      void releaseScreenWakeLock();
+    };
+  }, [showToast]);
+
+  // Timer interval + Wake Lock + Step Audio (Auto-releases Wake Lock on extraction end OR 30-min max cap)
   useEffect(() => {
     if (!state.session.timerRunning) {
-      releaseScreenWakeLock();
+      void releaseScreenWakeLock();
       return;
     }
-    requestScreenWakeLock();
+    void requestScreenWakeLock({ resetTimeout: false });
+    const maxSecCap = Math.floor(WAKE_LOCK_MAX_MS / 1000);
     const id = window.setInterval(() => {
       const prev = stateRef.current;
       if (!prev.session.timerRunning) return;
       const nextElapsed = prev.session.elapsedSec + 1;
+      const deadlineAt = getWakeLockDeadlineAt();
+      const hitMaxThirtyMin =
+        nextElapsed >= maxSecCap || (deadlineAt !== null && Date.now() >= deadlineAt);
+      let autoCompleteNow = hitMaxThirtyMin;
 
-      if (prev.session.mode === 'drip') {
+      if (!hitMaxThirtyMin && prev.session.mode === 'drip') {
         const rec = getEffectiveRecipeFor(prev);
         const bean = getActiveBeanFor(prev);
         const sched = computeDripSchedule(
@@ -773,9 +878,26 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
           lastBeepStepRef.current = curIdx;
           playChime(880, 0.15, prev.soundOn);
         }
-        if (nextElapsed >= sched.totalSec && lastBeepStepRef.current !== 999) {
-          lastBeepStepRef.current = 999;
+        if (nextElapsed >= sched.totalSec) {
+          if (lastBeepStepRef.current !== 999) {
+            lastBeepStepRef.current = 999;
+            playChime(1046, 0.25, prev.soundOn);
+          }
+          autoCompleteNow = true;
+        }
+      } else if (!hitMaxThirtyMin) {
+        const rec = getEffectiveRecipeFor(prev);
+        const espSafetyMaxSec = Math.min(maxSecCap, Math.max(75, (rec.targetMaxSec || 32) + 50));
+        if (nextElapsed >= espSafetyMaxSec) {
           playChime(1046, 0.25, prev.soundOn);
+          autoCompleteNow = true;
+        }
+      }
+
+      if (autoCompleteNow) {
+        void releaseScreenWakeLock();
+        if (hitMaxThirtyMin) {
+          showToast('화면 켜짐 유지가 최대 30분 경과로 자동 해제되었습니다');
         }
       }
 
@@ -783,7 +905,9 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ...prev,
         session: {
           ...prev.session,
-          elapsedSec: nextElapsed
+          elapsedSec: nextElapsed,
+          timerRunning: autoCompleteNow ? false : prev.session.timerRunning,
+          timerFinished: autoCompleteNow ? true : prev.session.timerFinished
         }
       };
       stateRef.current = nextState;
@@ -792,9 +916,9 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return () => {
       window.clearInterval(id);
-      releaseScreenWakeLock();
+      void releaseScreenWakeLock();
     };
-  }, [state.session.timerRunning]);
+  }, [state.session.timerRunning, showToast]);
 
   const activeBean = useMemo(
     () => state.beans.find((b) => b.id === state.session.beanId) || state.beans[0],
@@ -853,16 +977,43 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     activeMachines,
     filteredSessionRecipes,
 
-    setAccent: (accent) => updateState((d) => { d.accent = accent; }),
+    setAccent: (accent) =>
+      updateState((d) => {
+        d.accent = accent;
+        d.christmasMode = accent === 'christmas';
+      }),
     setCustomAccentHex: (rawHex) => {
       const valid = normalizeHex(rawHex);
       if (!valid) return;
       updateState((d) => {
         d.customAccentHex = valid;
         d.accent = 'custom';
+        d.christmasMode = false;
       });
     },
     setFontSize: (size) => updateState((d) => { d.fontSize = size; }),
+    setFontFamily: (mode) => {
+      updateState((d) => {
+        d.fontFamily = mode;
+      });
+      showToast(
+        mode === 'system'
+          ? '핸드폰(기기) 설정 폰트가 적용되었습니다'
+          : '앱 기본 폰트가 적용되었습니다'
+      );
+    },
+    setThemeMode: (mode) => {
+      updateState((d) => {
+        d.themeMode = mode;
+      });
+      showToast(
+        mode === 'system'
+          ? '기기(OS) 다크/라이트 설정에 맞춰 자동 전환됩니다'
+          : mode === 'light'
+            ? '라이트 글래스 모드가 적용되었습니다'
+            : '다크 글래스 모드가 적용되었습니다'
+      );
+    },
     setBrewStep: (step) => updateState((d) => { d.brewStep = step; }),
     resetSavedPrefs: () => {
       updateState((d) => {
@@ -886,6 +1037,14 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
       updateState((d) => { d.tab = tab; });
     },
     setGearSubTab: (sub) => updateState((d) => { d.gearSubTab = sub; }),
+    setSettingsSubTab: (sub) => updateState((d) => { d.settingsSubTab = sub; }),
+    openSettings: (sub) => {
+      setMobileTimerOpen(false);
+      updateState((d) => {
+        d.tab = 'settings';
+        if (sub) d.settingsSubTab = sub;
+      });
+    },
     toggleSound: () => {
       updateState((d) => {
         d.soundOn = !d.soundOn;
@@ -893,15 +1052,85 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
     },
     toggleCampingMode: () => {
+      let nextCamping = false;
       updateState((d) => {
+        const bean = getActiveBeanFor(d);
         d.session.timerRunning = false;
         d.campingMode = !d.campingMode;
-        if (d.campingMode) syncSessionToActiveGearMut(d);
+        nextCamping = d.campingMode;
+
+        // 캠핑 ↔ 홈 전환 시 해당 환경의 지정 기본 장비로 즉시 전환
+        d.prefs.lastGrinderByMode = {};
+        d.prefs.lastRecipeByMode = {};
+        d.session.liveAiRecipe = null;
+        d.session.appliedDialIn = null;
+        d.session.dripTier = 'all';
+        d.session.espTier = 'all';
+
+        d.session.dripperId = getPreferredDripperIdFor(d);
+        const prefM = getPreferredMachineFor(d);
+        if (prefM) {
+          d.session.machineId = prefM.id;
+          d.session.popPressMedia = prefM.mediaModes?.[0] || '분쇄 원두';
+        }
+        const prefG = getPreferredGrinderFor(d, d.session.mode);
+        if (prefG) {
+          d.session.grinderId = prefG.id;
+          if (prefG.rpm) d.session.grinderRpm = prefG.rpm;
+        }
+
+        syncSessionToActiveGearMut(d);
+
+        const cands = getFilteredRecipesFor(d);
+        const nextRec =
+          cands[0] ||
+          d.recipes.find((r) => r.category === d.session.mode && !r.hidden) ||
+          d.recipes[0];
+        if (nextRec) {
+          applyRecipeMut(d, nextRec, false);
+          const activeG = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
+          const activeM =
+            d.session.mode === 'espresso'
+              ? d.machines.find((x) => x.id === d.session.machineId) || d.machines[0]
+              : null;
+          if (activeG) {
+            d.session.grinderValue = getRecipeGrindSpec(activeG, nextRec, activeM, bean, d.session.doseG).start;
+          }
+        }
       });
       showToast(
-        !state.campingMode
-          ? '캠핑 모드 ON · 자연 녹색 테마 및 캠핑 장비만 표시합니다'
-          : '캠핑 모드 OFF · 기본 테마 및 전체 장비를 표시합니다'
+        nextCamping
+          ? '캠핑 모드 ON · 칼리타 155 / 팝앤프레스 / 1Zpresso 기본 적용'
+          : '캠핑 모드 OFF · 칼리타 185+064S / 브레빌+말코닉 기본 적용'
+      );
+    },
+
+    toggleChristmasMode: () => {
+      let nextXmas = false;
+      updateState((d) => {
+        d.christmasMode = !d.christmasMode;
+        nextXmas = Boolean(d.christmasMode);
+        if (nextXmas && d.campingMode) {
+          // 캠핑 장비는 그대로 쓸지 여부와 무관하게 시각 테마가 즉시 보이도록 안내
+        }
+      });
+      showToast(
+        nextXmas
+          ? '🎄 크리스마스 홀리데이 테마 ON · 따뜻한 윈터 카페 무드가 적용됩니다'
+          : '크리스마스 테마 OFF · 기본 모던 다크 테마로 전환했습니다'
+      );
+    },
+
+    toggleAuroraBg: () => {
+      let nextAurora = false;
+      updateState((d) => {
+        d.auroraBg = !d.auroraBg;
+        nextAurora = Boolean(d.auroraBg);
+      });
+      showToast(
+        nextAurora
+          ? '배경 오로라 광원 ON · 글래스 배경 컬러 투과 효과가 켜졌습니다'
+          : '배경 오로라 광원 OFF · 글자 가독성이 더 또렷한 클린 글래스 모드'
       );
     },
 
@@ -970,13 +1199,25 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         d.session.timerFinished = false;
         d.session.tasteFeedback = '';
 
+        if (mode === 'espresso') {
+          const activeMachines = getActiveMachinesFor(d);
+          const machinePool = activeMachines.length ? activeMachines : d.machines;
+          if (!machinePool.some((m) => m.id === d.session.machineId)) {
+            const prefM = getPreferredMachineFor(d);
+            if (prefM) d.session.machineId = prefM.id;
+          }
+        } else {
+          const activeDrippers = getActiveDrippersFor(d);
+          if (activeDrippers.length && !activeDrippers.some((dr) => dr.id === d.session.dripperId)) {
+            d.session.dripperId = getPreferredDripperIdFor(d);
+          }
+        }
+
         const grinderPool = getActiveGrindersFor(d).length ? getActiveGrindersFor(d) : d.grinders;
         const lastGId = d.prefs.lastGrinderByMode[mode];
         const defG =
           (lastGId && grinderPool.find((g) => g.id === lastGId)) ||
-          (mode === 'drip'
-            ? grinderPool.find((g) => g.isDefaultDrip) || grinderPool[0]
-            : grinderPool.find((g) => g.isDefaultEspresso) || grinderPool[0]);
+          getPreferredGrinderFor(d, mode);
         d.session.grinderId = defG.id;
 
         if (d.campingMode) syncSessionToActiveGearMut(d);
@@ -1065,11 +1306,15 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         d.session.dripTier = tier;
         const candidates = getFilteredRecipesFor(d);
         if (candidates.length > 0 && !candidates.some((r) => r.id === d.session.recipeId)) {
-          applyRecipeMut(d, candidates[0], true);
-          const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
-          const spec = getRecipeGrindSpec(g, candidates[0], null, bean, d.session.doseG);
-          d.session.grinderValue = spec.start;
-          d.session.appliedDialIn = null;
+          if (d.session.liveAiRecipe) {
+            d.session.recipeId = candidates[0].id;
+          } else {
+            applyRecipeMut(d, candidates[0], true);
+            const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
+            const spec = getRecipeGrindSpec(g, candidates[0], null, bean, d.session.doseG);
+            d.session.grinderValue = spec.start;
+            d.session.appliedDialIn = null;
+          }
         }
       });
     },
@@ -1080,12 +1325,16 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         d.session.espTier = tier;
         const candidates = getFilteredRecipesFor(d);
         if (candidates.length > 0 && !candidates.some((r) => r.id === d.session.recipeId)) {
-          applyRecipeMut(d, candidates[0], true);
-          const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
-          const m = d.machines.find((x) => x.id === d.session.machineId) || d.machines[0];
-          const spec = getRecipeGrindSpec(g, candidates[0], m, bean, d.session.doseG);
-          d.session.grinderValue = spec.start;
-          d.session.appliedDialIn = null;
+          if (d.session.liveAiRecipe) {
+            d.session.recipeId = candidates[0].id;
+          } else {
+            applyRecipeMut(d, candidates[0], true);
+            const g = d.grinders.find((x) => x.id === d.session.grinderId) || d.grinders[0];
+            const m = d.machines.find((x) => x.id === d.session.machineId) || d.machines[0];
+            const spec = getRecipeGrindSpec(g, candidates[0], m, bean, d.session.doseG);
+            d.session.grinderValue = spec.start;
+            d.session.appliedDialIn = null;
+          }
         }
       });
     },
@@ -1377,10 +1626,14 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setTdsPercent: (val) => updateState((d) => { d.session.tdsPercent = val; }),
     setActualYieldG: (val) => updateState((d) => { d.session.actualYieldG = val; }),
 
+    wakeLockActive,
+    wakeLockSupported,
+
     startOrPauseTimer: () => {
       const draft = structuredClone(stateRef.current);
       if (draft.session.timerRunning) {
         draft.session.timerRunning = false;
+        void releaseScreenWakeLock();
         stateRef.current = draft;
         setState(draft);
         return;
@@ -1392,12 +1645,14 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         lastBeepStepRef.current = -1;
       }
       draft.session.timerRunning = true;
+      void requestScreenWakeLock({ resetTimeout: true });
       playChime(660, 0.12, draft.soundOn);
       stateRef.current = draft;
       setState(draft);
     },
 
     resetTimer: () => {
+      void releaseScreenWakeLock();
       lastBeepStepRef.current = -1;
       const prev = stateRef.current;
       const nextState: AppState = {
@@ -1429,6 +1684,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
 
     finishBrew: () => {
+      void releaseScreenWakeLock();
       playChime(880, 0.18, stateRef.current.soundOn);
       lastBeepStepRef.current = -1;
       updateState((d) => {
@@ -1454,6 +1710,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
 
     completeBrewAndReset: () => {
+      void releaseScreenWakeLock();
       playChime(880, 0.18, stateRef.current.soundOn);
       lastBeepStepRef.current = -1;
       sessionHighResPhotoRef.current = undefined;
@@ -1487,6 +1744,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSaveNextDialIn: (val) => updateState((d) => { d.session.saveNextDialIn = val; }),
 
     saveBrewLog: () => {
+      void releaseScreenWakeLock();
       let msg = '';
       let createdLog: BrewLog | null = null;
       const pendingHighRes = sessionHighResPhotoRef.current;

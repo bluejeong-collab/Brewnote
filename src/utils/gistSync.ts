@@ -607,6 +607,7 @@ export function mergeStatesSmart(local: AppState, remotePayload: GistSyncPayload
     brewStep: local.brewStep,
     simMode: local.simMode,
     gearSubTab: local.gearSubTab,
+    settingsSubTab: local.settingsSubTab,
     session: {
       ...local.session,
       timerRunning: false
@@ -663,6 +664,7 @@ export function mergeStatesSmart(local: AppState, remotePayload: GistSyncPayload
     brewStep: local.brewStep,
     simMode: local.simMode,
     gearSubTab: local.gearSubTab,
+    settingsSubTab: local.settingsSubTab,
     beans: mergedBeans,
     grinders: mergedGrinders,
     machines: mergedMachines,
@@ -704,6 +706,7 @@ export function applyRemotePayloadFull(local: AppState, remotePayload: GistSyncP
     brewStep: local.brewStep,
     simMode: local.simMode,
     gearSubTab: local.gearSubTab,
+    settingsSubTab: local.settingsSubTab,
     session: {
       ...local.session,
       timerRunning: false

@@ -578,7 +578,7 @@ export function computeDialInAdvice(
 export function getDefaultDoseForMode(
   state: AppState,
   mode: BrewMode,
-  recipe: Recipe | undefined,
+  _recipe: Recipe | undefined,
   machine: EspressoMachine | null
 ): number {
   if (mode === 'espresso') {
@@ -586,5 +586,5 @@ export function getDefaultDoseForMode(
     const saved = state.prefs?.machineDoseMap?.[m.id];
     return saved != null ? Number(saved) : m.recommendedDoseG;
   }
-  return state.prefs?.dripDoseG != null ? Number(state.prefs.dripDoseG) : (recipe?.doseG ?? 18);
+  return state.prefs?.dripDoseG != null ? Number(state.prefs.dripDoseG) : 18;
 }

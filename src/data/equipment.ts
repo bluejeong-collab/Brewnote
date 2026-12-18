@@ -2,9 +2,9 @@ import type { DripperDef, PourMethodDef, Grinder, EspressoMachine, GrindZoneKey 
 
 export const DRIPPERS: DripperDef[] = [
   {
-    "id": "bluebottle",
-    "name": "블루보틀",
-    "desc": "플랫베드 · 대나무 필터"
+    "id": "kalita185",
+    "name": "칼리타 185",
+    "desc": "2~4인용 웨이브 플랫베드"
   },
   {
     "id": "kalita155",
@@ -12,9 +12,9 @@ export const DRIPPERS: DripperDef[] = [
     "desc": "1~2인용 웨이브 플랫베드"
   },
   {
-    "id": "kalita185",
-    "name": "칼리타 185",
-    "desc": "2~4인용 웨이브 플랫베드"
+    "id": "bluebottle",
+    "name": "블루보틀",
+    "desc": "플랫베드 · 대나무 필터"
   },
   {
     "id": "v60",
@@ -246,7 +246,7 @@ export const DEFAULT_GRINDERS: Grinder[] = [
       }
     },
     "rpm": 900,
-    "isDefaultDrip": false,
+    "isDefaultDrip": true,
     "isDefaultEspresso": false,
     "isCamping": false,
     "note": "드립 800~900 RPM / 에스프레소 1000~1200 RPM 권장"
@@ -315,7 +315,7 @@ export const DEFAULT_GRINDERS: Grinder[] = [
       }
     },
     "rpm": null,
-    "isDefaultDrip": true,
+    "isDefaultDrip": false,
     "isDefaultEspresso": false,
     "isCamping": true,
     "note": "외부 다이얼 1회전 100클릭 · 0.1단위 = 1클릭(20㎛)"

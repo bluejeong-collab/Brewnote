@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BrewProvider, useBrew } from './context/BrewContext';
 import { FoldPreviewBar, Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
@@ -17,12 +17,70 @@ const FONT_ROOT_PX: Record<'normal' | 'large' | 'xlarge', string> = {
   xlarge: '19.5px'
 };
 
+const SNOW_FLAKES = [
+  { left: '7%', size: 4, dur: '9s', delay: '0s' },
+  { left: '18%', size: 3, dur: '12s', delay: '2.5s' },
+  { left: '31%', size: 5, dur: '10.5s', delay: '1.2s' },
+  { left: '46%', size: 3.5, dur: '13s', delay: '4s' },
+  { left: '61%', size: 4.5, dur: '9.5s', delay: '0.7s' },
+  { left: '74%', size: 3, dur: '11.5s', delay: '3.1s' },
+  { left: '86%', size: 5, dur: '10s', delay: '1.8s' },
+  { left: '94%', size: 3.5, dur: '12.5s', delay: '5s' }
+];
+
 const AppShell: React.FC = () => {
   const { state, toast, setModal, showToast, refreshGistConfig, syncWithGist } = useBrew();
+  const [systemDark, setSystemDark] = useState<boolean>(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : true
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    setSystemDark(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const themeMode = state.themeMode || 'system';
+  const resolvedTheme: 'dark' | 'light' =
+    themeMode === 'system' ? (systemDark ? 'dark' : 'light') : themeMode;
+
+  useEffect(() => {
+    const bgHex =
+      resolvedTheme === 'light'
+        ? state.campingMode
+          ? '#ebf2ed'
+          : state.christmasMode
+            ? '#f4efe8'
+            : '#eef1f6'
+        : state.campingMode
+          ? '#060f0b'
+          : state.christmasMode
+            ? '#07110e'
+            : '#080b14';
+    document.documentElement.style.colorScheme = resolvedTheme;
+    document.body.style.background = bgHex;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', bgHex);
+    }
+  }, [resolvedTheme, state.campingMode, state.christmasMode]);
+
+  const isHolidayActive = Boolean(state.christmasMode) && !state.campingMode;
+  const isAuroraOn = Boolean(state.auroraBg);
 
   useEffect(() => {
     document.documentElement.style.fontSize = FONT_ROOT_PX[state.fontSize] || '16.5px';
   }, [state.fontSize]);
+
+  const fontFamilyMode = state.fontFamily || 'default';
+  useEffect(() => {
+    document.documentElement.dataset.font = fontFamilyMode;
+  }, [fontFamilyMode]);
 
   useEffect(() => {
     const consumePairingHash = () => {
@@ -67,7 +125,7 @@ const AppShell: React.FC = () => {
   }, [setModal]);
 
   const customStyle: React.CSSProperties | undefined =
-    !state.campingMode && state.accent === 'custom'
+    !state.campingMode && !state.christmasMode && state.accent === 'custom'
       ? (() => {
           const t = computeCustomAccentTokens(state.customAccentHex);
           return {
@@ -92,15 +150,54 @@ const AppShell: React.FC = () => {
       id="app-shell"
       className={shellClasses}
       data-accent={state.accent}
+      data-font={fontFamilyMode}
+      data-theme={resolvedTheme}
       data-camping={state.campingMode ? 'true' : 'false'}
+      data-christmas={state.christmasMode ? 'true' : 'false'}
+      data-aurora={isAuroraOn ? 'true' : 'false'}
       style={customStyle}
     >
       <FoldPreviewBar />
       <div className="bn-hinge-guide" aria-hidden="true" />
 
       <div className="bn-viewport flex flex-col">
+        {/* Optional Sticky Ambient Liquid Orbs Behind Translucent Glass Cards */}
+        {isAuroraOn && (
+          <div className="pointer-events-none sticky top-0 h-0 w-full overflow-visible z-0" aria-hidden="true">
+            <div
+              className="absolute -left-16 top-10 w-64 h-64 rounded-full blur-[76px] opacity-55"
+              style={{ background: 'var(--bn-orb-1)' }}
+            />
+            <div
+              className="absolute -right-14 top-52 w-72 h-72 rounded-full blur-[80px] opacity-50"
+              style={{ background: 'var(--bn-orb-2)' }}
+            />
+            <div
+              className="absolute left-10 top-[420px] w-64 h-64 rounded-full blur-[78px] opacity-45"
+              style={{ background: 'var(--bn-orb-3)' }}
+            />
+          </div>
+        )}
+
+        {isHolidayActive && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-64 overflow-hidden z-20" aria-hidden="true">
+            {SNOW_FLAKES.map((fl, i) => (
+              <span
+                key={i}
+                className="bn-snow-flake"
+                style={{
+                  left: fl.left,
+                  width: `${fl.size}px`,
+                  height: `${fl.size}px`,
+                  animationDuration: fl.dur,
+                  animationDelay: fl.delay
+                }}
+              />
+            ))}
+          </div>
+        )}
         <Header />
-        <main className="flex-1 px-4 sm:px-5 pt-4 bn-main-pad">
+        <main className="relative z-10 flex-1 bn-main-container bn-main-pad">
           {state.tab === 'brew' && <BrewTab />}
           {state.tab === 'recipes' && <RecipesTab />}
           {state.tab === 'gear' && <GearTab />}

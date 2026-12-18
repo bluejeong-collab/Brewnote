@@ -73,6 +73,13 @@ export const IconTent: React.FC<IconProps> = ({ size = 15, className }) => (
   </svg>
 );
 
+export const IconTree: React.FC<IconProps> = ({ size = 15, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M12 2 7 9h3l-4 6h3.5L6 20h12l-3.5-5H18l-4-6h3L12 2Z" />
+    <path d="M12 20v2" />
+  </svg>
+);
+
 export const IconCamera: React.FC<IconProps> = ({ size = 15, className }) => (
   <svg {...baseProps(size, className)}>
     <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />

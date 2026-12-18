@@ -1,7 +1,10 @@
 import type { AppState, PourMethodId } from '../types';
 import { createDefaultState, STORAGE_KEY } from '../data/defaults';
 import { DRIPPERS, POUR_METHODS } from '../data/equipment';
-import { computeRecommendedTempC } from './brewCalc';
+import { computeRecommendedTempC, getRecipeGrindSpec } from './brewCalc';
+
+const DEFAULTS_MIGRATION_V2_KEY = 'brewnote_defaults_20261218_v3';
+const CHRISTMAS_SEASON_INIT_KEY = 'brewnote_liquid_glass_fold8_init_v1';
 
 export function mergeAndMigrateState(parsed: Partial<AppState> | null | undefined): AppState {
   const base = createDefaultState();
@@ -53,11 +56,36 @@ export function mergeAndMigrateState(parsed: Partial<AppState> | null | undefine
   if (!['normal', 'large', 'xlarge'].includes(merged.fontSize)) {
     merged.fontSize = 'normal';
   }
+  if (!merged.fontFamily || !['default', 'system'].includes(merged.fontFamily)) {
+    merged.fontFamily = 'default';
+  }
+  if (!merged.themeMode || !['system', 'dark', 'light'].includes(merged.themeMode)) {
+    merged.themeMode = 'system';
+  }
+  if (!merged.settingsSubTab || !['display', 'brew', 'integrations', 'sync'].includes(merged.settingsSubTab)) {
+    merged.settingsSubTab = 'display';
+  }
   if (![1, 2, 3, 4, 5, 6].includes(merged.brewStep)) {
     merged.brewStep = 1;
   }
 
   merged.campingMode = Boolean(merged.campingMode);
+  if (parsed.christmasMode === undefined) {
+    merged.christmasMode = true;
+  } else {
+    merged.christmasMode = Boolean(parsed.christmasMode);
+  }
+  merged.auroraBg = parsed.auroraBg === undefined ? false : Boolean(parsed.auroraBg);
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(CHRISTMAS_SEASON_INIT_KEY) !== '1') {
+      merged.christmasMode = true;
+      merged.simMode = 'folded';
+      localStorage.setItem(CHRISTMAS_SEASON_INIT_KEY, '1');
+      saveState(merged);
+    }
+  } catch {
+    // Ignore storage errors
+  }
   merged.campingDrippers = Array.isArray(merged.campingDrippers)
     ? merged.campingDrippers.filter((id) => DRIPPERS.some((d) => d.id === id))
     : [...base.campingDrippers];
@@ -156,6 +184,76 @@ export function mergeAndMigrateState(parsed: Partial<AppState> | null | undefine
         : null;
     merged.session.tempC = computeRecommendedTempC(activeBean, merged.session.mode, curRec, curM).tempC;
     merged.session.appliedDialIn = null;
+  }
+
+  // 신규 기본값 마이그레이션 (홈: 칼리타185+064S / 브레빌+말코닉, 캠핑: 칼리타155+1Zpresso / 팝앤프레스+1Zpresso, 별점 기본 3점)
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(DEFAULTS_MIGRATION_V2_KEY) !== '1') {
+      merged.grinders = merged.grinders.map((g) => ({
+        ...g,
+        isDefaultDrip: g.id === 'g_064s',
+        isDefaultEspresso: g.id === 'g_x64sd',
+        isCamping: g.id === 'g_kultra' ? true : g.isCamping
+      }));
+      merged.machines = merged.machines.map((m) => ({
+        ...m,
+        isDefault: m.id === 'm_breville920',
+        isCamping: m.id === 'm_poppress2' ? true : m.isCamping
+      }));
+      const restCampDrip = merged.campingDrippers.filter((id) => id !== 'kalita155');
+      merged.campingDrippers = ['kalita155', ...restCampDrip];
+      merged.prefs.lastGrinderByMode = {};
+      merged.prefs.lastRecipeByMode = {};
+
+      const isCamp = merged.campingMode;
+      merged.session.dripperId = isCamp ? 'kalita155' : 'kalita185';
+      merged.session.machineId = isCamp ? 'm_poppress2' : 'm_breville920';
+      merged.session.grinderId = isCamp
+        ? 'g_kultra'
+        : merged.session.mode === 'espresso'
+          ? 'g_x64sd'
+          : 'g_064s';
+      merged.session.liveAiRecipe = null;
+      merged.session.appliedDialIn = null;
+      merged.session.rating = 3;
+
+      const targetRec =
+        merged.session.mode === 'drip'
+          ? merged.recipes.find((r) => r.category === 'drip' && r.brewer === merged.session.dripperId && r.pourMethod !== 'simpledrip') ||
+            merged.recipes.find((r) => r.category === 'drip')
+          : merged.recipes.find((r) => r.category === 'espresso' && !r.hidden) ||
+            merged.recipes.find((r) => r.category === 'espresso');
+
+      const curG = merged.grinders.find((g) => g.id === merged.session.grinderId) || merged.grinders[0];
+      const curM = merged.machines.find((m) => m.id === merged.session.machineId) || merged.machines[0];
+      if (targetRec) {
+        merged.session.recipeId = targetRec.id;
+        merged.session.ratio = targetRec.ratio;
+        merged.session.doseG = merged.session.mode === 'espresso' ? curM.recommendedDoseG : 18;
+        merged.session.actualYieldG = +(merged.session.doseG * merged.session.ratio).toFixed(1);
+        merged.session.tempC = computeRecommendedTempC(
+          activeBean,
+          merged.session.mode,
+          targetRec,
+          merged.session.mode === 'espresso' ? curM : null
+        ).tempC;
+        if (curG) {
+          merged.session.grinderValue = getRecipeGrindSpec(
+            curG,
+            targetRec,
+            merged.session.mode === 'espresso' ? curM : null,
+            activeBean,
+            merged.session.doseG
+          ).start;
+          if (curG.rpm) merged.session.grinderRpm = curG.rpm;
+        }
+      }
+
+      localStorage.setItem(DEFAULTS_MIGRATION_V2_KEY, '1');
+      saveState(merged);
+    }
+  } catch {
+    // Ignore storage access errors
   }
 
   return merged;

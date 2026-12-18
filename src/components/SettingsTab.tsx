@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { useBrew } from '../context/BrewContext';
-import { ACCENT_PRESETS, CURATED_PALETTE_SWATCHES } from '../data/defaults';
+import { ACCENT_PRESETS } from '../data/defaults';
 import { computeCustomAccentTokens, normalizeHex } from '../utils/color';
 import {
   FALLBACK_GEMINI_MODELS,
@@ -49,14 +49,33 @@ import {
   IconRefresh,
   IconSparkles,
   IconTent,
+  IconTree,
   IconUpload
 } from './Icons';
-import type { FontSizeMode } from '../types';
+import type { FontFamilyMode, FontSizeMode, SettingsSubTabId, ThemeMode } from '../types';
 
-const FONT_SIZE_OPTIONS: Array<{ id: FontSizeMode; label: string; desc: string }> = [
-  { id: 'normal', label: '기본 (큰 글씨)', desc: '가독성 최적화 기본 크기' },
-  { id: 'large', label: '더 크게', desc: '한눈에 들어오는 큼직한 화면' },
-  { id: 'xlarge', label: '최대 크기', desc: '추출 중 멀리서도 또렷하게' }
+const SETTINGS_GROUPS: Array<{ id: SettingsSubTabId; label: string; sub: string }> = [
+  { id: 'display', label: '화면 · 테마', sub: '글자 · 다크모드 · 색상' },
+  { id: 'brew', label: '추출 · 장비', sub: '캠핑 · 알림음 · 기본값' },
+  { id: 'integrations', label: 'AI · 포토 연동', sub: 'Gemini · 스킬 · 포토' },
+  { id: 'sync', label: '동기화 · 백업', sub: '클라우드 · 기기연결' }
+];
+
+const THEME_MODE_OPTIONS: Array<{ id: ThemeMode; label: string }> = [
+  { id: 'system', label: '자동 (기기)' },
+  { id: 'dark', label: '다크 모드' },
+  { id: 'light', label: '라이트 모드' }
+];
+
+const FONT_SIZE_OPTIONS: Array<{ id: FontSizeMode; label: string }> = [
+  { id: 'normal', label: '기본' },
+  { id: 'large', label: '더 크게' },
+  { id: 'xlarge', label: '최대 크기' }
+];
+
+const FONT_FAMILY_OPTIONS: Array<{ id: FontFamilyMode; label: string }> = [
+  { id: 'default', label: '현재 폰트 (기본)' },
+  { id: 'system', label: '핸드폰 설정 폰트' }
 ];
 
 function formatSyncTime(iso: string): string {
@@ -75,11 +94,16 @@ function formatSyncTime(iso: string): string {
 export const SettingsTab: React.FC = () => {
   const {
     state,
+    setSettingsSubTab,
     setFontSize,
+    setFontFamily,
+    setThemeMode,
     setAccent,
     setCustomAccentHex,
     toggleSound,
     toggleCampingMode,
+    toggleChristmasMode,
+    toggleAuroraBg,
     resetSavedPrefs,
     setModal,
     exportStateJson,
@@ -136,6 +160,10 @@ export const SettingsTab: React.FC = () => {
   } | null>(null);
   const [gphotosMsg, setGphotosMsg] = useState<{ ok: boolean; text: string; url?: string } | null>(null);
   const [gphotosGuideOpen, setGphotosGuideOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    setHexDraft(state.customAccentHex);
+  }, [state.customAccentHex]);
 
   useEffect(() => {
     setGistIdInput(gistId);
@@ -601,17 +629,64 @@ export const SettingsTab: React.FC = () => {
     })
   ].filter(Boolean);
 
-  return (
-    <div className="space-y-5 max-w-4xl mx-auto">
-      <div>
-        <div className="text-xs uppercase tracking-[0.14em] text-[#8e8e98] font-semibold">SETTINGS</div>
-        <h1 className="text-xl font-bold text-[#f5f5f3] mt-1">앱 설정</h1>
-        <p className="text-sm text-[#9a9aa6] mt-0.5">
-          PC ↔ 핸드폰 클라우드 동기화, 글자 크기, 강조색상, 캠핑 장비, AI 연동을 한곳에서 관리합니다.
-        </p>
-      </div>
+  const activeGroup: SettingsSubTabId = state.settingsSubTab || 'display';
+  const integrationsConnected = savedKeyExists || (Boolean(gphotosUrl.trim()) && gphotosEnabled);
 
-      {/* 0. GitHub Gist Free Cloud Sync */}
+  return (
+    <div className="space-y-3.5 max-w-4xl mx-auto">
+      {/* Settings Header & 4-Category Group Switcher */}
+      <section className="bn-card p-4 sm:p-5 space-y-3.5">
+        <div>
+          <div className="text-xs uppercase tracking-[0.14em] text-[#8e8e98] font-semibold">SETTINGS</div>
+          <h1 className="text-lg font-bold text-[#f5f5f3] mt-0.5">앱 설정</h1>
+          <p className="text-xs sm:text-sm text-[#9a9aa6] mt-0.5">
+            원하는 설정 그룹을 선택해 화면 테마, 추출 환경, AI·포토 연동, 클라우드 동기화를 관리하세요.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {SETTINGS_GROUPS.map((grp) => {
+            const active = activeGroup === grp.id;
+            const showOnDot =
+              (grp.id === 'integrations' && integrationsConnected) ||
+              (grp.id === 'sync' && gistConnected);
+            return (
+              <button
+                key={grp.id}
+                type="button"
+                onClick={() => setSettingsSubTab(grp.id)}
+                className={`px-3 py-2.5 text-left transition cursor-pointer !flex-col !items-start !justify-center ${
+                  active ? 'bn-btn-accent' : 'bn-pill'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1.5 w-full">
+                  <span className="text-xs sm:text-sm font-bold leading-tight whitespace-nowrap">{grp.label}</span>
+                  {showOnDot && (
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{
+                        background: active ? '#ffffff' : 'var(--bn-sage)',
+                        boxShadow: active ? undefined : '0 0 6px rgba(56, 201, 133, 0.6)'
+                      }}
+                      title="연동 활성화됨"
+                    />
+                  )}
+                </div>
+                <span
+                  className={`text-[11px] leading-tight mt-1 truncate w-full ${
+                    active ? 'opacity-90' : 'text-[var(--bn-muted)]'
+                  }`}
+                >
+                  {grp.sub}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* [GROUP 4: 동기화 · 백업] 0. GitHub Gist Free Cloud Sync */}
+      {activeGroup === 'sync' && (
       <section className="bn-card p-5 space-y-4">
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="min-w-[240px] flex-1">
@@ -874,246 +949,160 @@ export const SettingsTab: React.FC = () => {
           </div>
         )}
       </section>
+      )}
 
-      {/* 0-B. Google Photos Specific Album Auto-Upload */}
-      <section className="bn-card p-5 space-y-4">
-        <div className="flex items-start justify-between gap-3 flex-wrap">
-          <div className="min-w-[240px] flex-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <IconCamera size={16} />
-              <h2 className="text-base font-bold text-[#f5f5f3]">구글 포토 특정 앨범 자동 업로드</h2>
-              <span
-                className="text-xs font-semibold px-2 py-0.5 rounded-[2px] border"
-                style={{
-                  borderColor:
-                    gphotosUrl.trim() && gphotosEnabled
-                      ? 'rgba(99, 176, 125, 0.45)'
-                      : 'var(--bn-border)',
-                  background:
-                    gphotosUrl.trim() && gphotosEnabled ? 'var(--bn-sage-soft)' : 'transparent',
-                  color: gphotosUrl.trim() && gphotosEnabled ? 'var(--bn-sage)' : 'var(--bn-muted)'
-                }}
-              >
-                {gphotosUrl.trim()
-                  ? gphotosEnabled
-                    ? `자동 업로드 ON (${gphotosAlbum || 'BREWNOTE 추출 기록'})`
-                    : '일시 중지'
-                  : '미설정'}
-              </span>
-            </div>
-            <p className="text-sm text-[#8e8e98] mt-1 leading-relaxed">
-              추출 기록에서 사진을 찍거나 첨부해 저장할 때 내 구글 계정의 <strong>지정한 구글 포토 앨범</strong>(없으면 자동 생성)으로 자동 백업하며, 기록을 삭제하거나 사진을 교체하면 해당 앨범에서도 사진이 자동으로 제거됩니다.
-            </p>
-            <p className="text-xs text-[#6f6f7b] mt-1">
-              ※ 구글 포토 공식 API 보안 정책상 외부 앱의 &apos;전체 보관함/휴지통 영구 삭제&apos; API는 제공되지 않아 지정된 전용 앨범 목록에서 자동 제외됩니다.
-            </p>
-          </div>
-
-          {gphotosUrl.trim() && (
-            <button
-              type="button"
-              onClick={handleToggleGooglePhotosEnabled}
-              className={`px-3.5 py-1.5 text-xs font-bold shrink-0 ${
-                gphotosEnabled ? 'bn-btn-accent' : 'bn-pill'
-              }`}
-            >
-              {gphotosEnabled ? 'ON' : 'OFF'}
-            </button>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <div>
-            <label className="text-xs text-[#9a9aa6] font-semibold">저장할 구글 포토 앨범 이름</label>
-            <input
-              type="text"
-              value={gphotosAlbum}
-              onChange={(e) => setGphotosAlbum(e.target.value)}
-              placeholder="BREWNOTE 추출 기록"
-              className="bn-input w-full px-3 py-2 text-sm mt-1"
-            />
-          </div>
-          <div className="sm:col-span-2">
-            <label className="text-xs text-[#9a9aa6] font-semibold">Google Apps Script 웹 앱 URL</label>
-            <input
-              type="url"
-              value={gphotosUrl}
-              onChange={(e) => setGphotosUrl(e.target.value)}
-              placeholder="https://script.google.com/macros/s/.../exec"
-              className="bn-input w-full px-3 py-2 text-sm font-mono mt-1"
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <input
-              type="password"
-              value={gphotosSecret}
-              onChange={(e) => setGphotosSecret(e.target.value)}
-              placeholder="선택: 보안 키 (SECRET_KEY 사용 시)"
-              className="bn-input w-52 px-3 py-2 text-xs font-mono"
-            />
-            <button
-              type="button"
-              disabled={testingGphotos || uploadingSamplePhoto}
-              onClick={() => void handleSaveAndTestGooglePhotos()}
-              className="bn-btn-accent px-4 py-2 text-xs font-bold"
-            >
-              {testingGphotos ? '연결 · 앨범 확인 중...' : '1. 연결 · 앨범 저장'}
-            </button>
-            <button
-              type="button"
-              disabled={testingGphotos || uploadingSamplePhoto || removingSamplePhoto}
-              onClick={() => void handleTestSamplePhotoUpload()}
-              className="bn-btn-ghost px-3.5 py-2 text-xs font-bold"
-            >
-              <IconUpload size={13} />
-              <span>{uploadingSamplePhoto ? '테스트 사진 전송 중...' : '2. 테스트 사진 올려보기'}</span>
-            </button>
-            {lastSampleMedia && (
-              <button
-                type="button"
-                disabled={removingSamplePhoto}
-                onClick={() => void handleTestSamplePhotoRemove()}
-                className="bn-btn-ghost px-3.5 py-2 text-xs font-bold text-[#e03e36]"
-              >
-                {removingSamplePhoto ? '앨범에서 제거 중...' : '3. 테스트 사진 앨범 삭제 확인'}
-              </button>
-            )}
-            {gphotosUrl.trim() && (
-              <button
-                type="button"
-                onClick={handleDisconnectGooglePhotos}
-                className="bn-btn-ghost px-3 py-2 text-xs text-[#e03e36]"
-              >
-                초기화
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setGphotosGuideOpen((v) => !v)}
-            className="bn-btn-ghost px-3 py-2 text-xs font-semibold"
-          >
-            {gphotosGuideOpen ? '▲ 연동 스크립트 접기' : '▼ 무료 구글 포토 연동 스크립트 · 설정 가이드'}
-          </button>
-        </div>
-
-        {gphotosMsg && (
-          <div
-            className="text-xs font-medium space-y-1"
-            style={{ color: gphotosMsg.ok ? 'var(--bn-sage)' : 'var(--bn-warn)' }}
-          >
-            <div>{gphotosMsg.text}</div>
-            {gphotosMsg.url && (
-              <div>
-                <a
-                  href={gphotosMsg.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline font-bold text-[#f5f5f3]"
-                >
-                  ↗ 업로드된 구글 포토 사진 바로 열기
-                </a>
-              </div>
-            )}
-          </div>
-        )}
-
-        {gphotosLastAt && (
-          <div className="text-xs text-[#8e8e98]">
-            마지막 사진 업로드: <strong className="text-[#d4d4dc] tabular">{formatSyncTime(gphotosLastAt)}</strong>
-          </div>
-        )}
-
-        {gphotosGuideOpen && (
-          <div className="bn-subcard p-3.5 space-y-3 text-xs text-[#b4b4be] leading-relaxed">
-            <div className="font-bold text-[#f5f5f3]">구글 포토 전용 앨범 자동 업로드 1회 연결 방법 (무료 · 로그인 만료 없음)</div>
-            <ol className="list-decimal pl-4 space-y-1">
-              <li>
-                <a
-                  href="https://script.google.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline text-[#f5f5f3]"
-                >
-                  Google Apps Script (script.google.com)
-                </a>
-                에서 <strong>새 프로젝트</strong>를 만듭니다.
-              </li>
-              <li>
-                좌측 <strong>프로젝트 설정(⚙)</strong>에서 <code>&quot;편집기에 appsscript.json 매니페스트 파일 표시&quot;</code>를 체크하고, Google Cloud 프로젝트(Photos Library API 사용 설정됨) 번호를 연결합니다.
-              </li>
-              <li>
-                아래 두 복사 버튼으로 <code>appsscript.json</code>과 <code>Code.gs</code>를 각각 붙여넣고 저장합니다.
-              </li>
-              <li>
-                우측 상단 <strong>배포 → 새 배포 → 유형: 웹 앱</strong> (실행 주체: <strong>나</strong>, 액세스 권한: <strong>모든 사용자</strong>)으로 배포한 뒤, 발급된 <code>https://script.google.com/macros/s/.../exec</code> 주소를 위 칸에 붙여넣고 <strong>연결 테스트 · 앨범 저장</strong>을 누르면 완료됩니다.
-              </li>
-            </ol>
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => void handleCopyText(GOOGLE_APPS_SCRIPT_MANIFEST, 'appsscript.json')}
-                className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold"
-              >
-                <IconClipboard size={13} />
-                <span>appsscript.json 복사</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCopyText(GOOGLE_APPS_SCRIPT_CODE, 'Code.gs')}
-                className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold"
-              >
-                <IconClipboard size={13} />
-                <span>Code.gs 스크립트 복사</span>
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* 1. Font Size */}
-      <section className="bn-card p-5 space-y-3.5">
+      {/* [GROUP 1: 화면 · 테마] 1. Font Size & Font Family */}
+      {activeGroup === 'display' && (
+      <>
+      <section className="bn-card p-4 sm:p-5 space-y-3.5">
         <div>
-          <h2 className="text-base font-bold text-[#f5f5f3]">글자 크기</h2>
-          <p className="text-sm text-[#8e8e98] mt-0.5">화면 전체 글씨와 버튼 크기를 즉시 조절합니다.</p>
+          <h2 className="text-base font-bold text-[#f5f5f3]">글자 크기 · 폰트</h2>
+          <p className="text-sm text-[#8e8e98] mt-0.5">화면 전체 글씨 크기와 사용할 글자 폰트를 선택합니다.</p>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          {FONT_SIZE_OPTIONS.map((opt) => {
-            const active = state.fontSize === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setFontSize(opt.id)}
-                className={`p-3.5 text-left rounded transition cursor-pointer ${active ? 'bn-btn-accent' : 'bn-pill'}`}
-              >
-                <div className="text-sm font-bold">{opt.label}</div>
-                <div className={`text-xs mt-1 ${active ? 'opacity-85' : 'text-[#8e8e98]'}`}>{opt.desc}</div>
-              </button>
-            );
-          })}
+
+        <div className="bn-subcard p-3.5 space-y-2.5">
+          <div className="text-xs font-semibold text-[var(--bn-muted)]">글자 크기</div>
+          <div className="grid grid-cols-3 gap-2">
+            {FONT_SIZE_OPTIONS.map((opt) => {
+              const active = state.fontSize === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setFontSize(opt.id)}
+                  className={`px-2.5 py-2.5 text-center transition cursor-pointer ${
+                    active ? 'bn-btn-accent' : 'bn-pill'
+                  }`}
+                >
+                  <span className="text-xs sm:text-sm font-bold whitespace-nowrap">{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="bn-subcard p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-xs font-semibold text-[var(--bn-muted)]">글자 폰트</span>
+            <span className="text-[11px] text-[#8e8e98]">
+              {(state.fontFamily || 'default') === 'system' ? '기기 시스템 글꼴 사용 중' : '앱 기본 글꼴 사용 중'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {FONT_FAMILY_OPTIONS.map((opt) => {
+              const active = (state.fontFamily || 'default') === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setFontFamily(opt.id)}
+                  className={`px-3 py-2.5 text-center transition cursor-pointer ${
+                    active ? 'bn-btn-accent' : 'bn-pill'
+                  }`}
+                >
+                  <span className="text-xs sm:text-sm font-bold whitespace-nowrap">{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </section>
 
-      {/* 2. Accent Color & Custom Palette */}
+      {/* 2. Theme Mode (System / Dark / Light), Holiday Season Theme & Accent Palette */}
       <section className="bn-card p-5 space-y-4">
         <div>
-          <h2 className="text-base font-bold text-[#f5f5f3]">강조색상 · 커스텀 팔레트</h2>
-          <p className="text-sm text-[#8e8e98] mt-0.5">
-            매트 블랙 화면의 포인트 컬러를 자유롭게 선택할 수 있습니다.
+          <h2 className="text-base font-bold text-[#f5f5f3]">화면 모드 · 시즌 테마 · 강조색상</h2>
+          <p className="text-sm text-[var(--bn-muted)] mt-0.5">
+            핸드폰 다크 모드 자동 연동, 크리스마스 홀리데이 테마 및 포인트 컬러를 설정합니다.
           </p>
         </div>
 
-        {/* 6 Presets */}
+        {/* Phone System Dark/Light Mode Selector */}
+        <div className="bn-subcard p-3.5 space-y-2.5">
+          <div className="text-sm font-bold text-[#f7f7f9]">화면 모드 (다크 / 라이트)</div>
+
+          <div className="grid grid-cols-3 gap-2">
+            {THEME_MODE_OPTIONS.map((opt) => {
+              const active = (state.themeMode || 'system') === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setThemeMode(opt.id)}
+                  className={`px-2.5 py-2.5 text-center transition cursor-pointer ${
+                    active ? 'bn-btn-accent' : 'bn-pill'
+                  }`}
+                >
+                  <span className="text-xs sm:text-sm font-bold whitespace-nowrap">{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Christmas Holiday Theme Feature Banner */}
+        <div
+          className="p-3.5 rounded-2xl border flex items-center justify-between gap-3 flex-wrap"
+          style={{
+            background: state.christmasMode
+              ? 'linear-gradient(135deg, rgba(226, 59, 78, 0.16), rgba(56, 184, 120, 0.14))'
+              : 'var(--bn-subcard)',
+            borderColor: state.christmasMode ? 'rgba(243, 198, 111, 0.45)' : 'var(--bn-border)'
+          }}
+        >
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <span
+              className="w-9 h-9 rounded-xl flex items-center justify-center border shrink-0"
+              style={{
+                borderColor: 'rgba(243, 198, 111, 0.4)',
+                background: 'rgba(243, 198, 111, 0.12)',
+                color: 'var(--bn-gold, #f3c66f)'
+              }}
+            >
+              <IconTree size={18} />
+            </span>
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-[#f7f7f9]">크리스마스 홀리데이 테마</div>
+              <div className="text-xs text-[var(--bn-muted)] mt-0.5">
+                베리 레드 · 파인 그린 · 샴페인 골드 무드 및 은은한 눈송이 효과
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={toggleChristmasMode}
+            className={`px-4 py-2 text-xs font-bold shrink-0 ${state.christmasMode ? 'bn-btn-accent' : 'bn-btn-ghost'}`}
+          >
+            {state.christmasMode ? '홀리데이 ON' : '홀리데이 켜기'}
+          </button>
+        </div>
+
+        {/* Optional Background Aurora Glow Toggle (Default OFF for crisp readability) */}
+        <div className="bn-subcard p-3.5 flex items-center justify-between gap-3 flex-wrap">
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-bold text-[#f7f7f9] flex items-center gap-1.5">
+              <IconSparkles size={14} />
+              <span>배경 오로라 광원 효과</span>
+            </div>
+            <div className="text-xs text-[var(--bn-muted)] mt-0.5 leading-relaxed">
+              유리 카드 뒤 컬러 광원 투과 효과 · 끄면 글자 가독성이 훨씬 또렷해집니다 (기본 OFF)
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={toggleAuroraBg}
+            className={`px-4 py-2 text-xs font-bold shrink-0 ${state.auroraBg ? 'bn-btn-accent' : 'bn-btn-ghost'}`}
+          >
+            {state.auroraBg ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        {/* Presets (Without Duplicate Holiday Preset) */}
         <div className="space-y-2">
-          <div className="text-xs font-semibold text-[#8e8e98]">기본 프리셋 (6색)</div>
+          <div className="text-xs font-semibold text-[var(--bn-muted)]">기본 프리셋</div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {ACCENT_PRESETS.map((p) => {
-              const active = state.accent === p.id;
+              const active = !state.christmasMode && state.accent === p.id;
               return (
                 <button
                   key={p.id}
@@ -1124,7 +1113,7 @@ export const SettingsTab: React.FC = () => {
                   }}
                   className="bn-subcard px-3 py-2.5 flex items-center gap-2.5 text-left cursor-pointer transition"
                   style={{
-                    borderColor: active ? '#f5f5f3' : 'rgba(255,255,255,0.06)',
+                    borderColor: active ? p.hex : 'var(--bn-border)',
                     borderBottom: active ? `2px solid ${p.hex}` : undefined
                   }}
                 >
@@ -1136,60 +1125,58 @@ export const SettingsTab: React.FC = () => {
           </div>
         </div>
 
-        {/* Custom Color Picker + HEX */}
-        <div className="bn-subcard p-4 space-y-3">
-          <div className="text-xs font-semibold text-[#8e8e98]">커스텀 컬러 직접 선택</div>
-          <div className="flex flex-wrap items-center gap-3">
-            <input
-              type="color"
-              value={previewTokens.hex}
-              onChange={(e) => handleHexChange(e.target.value)}
-              className="w-14 h-11 rounded cursor-pointer bg-transparent border-0"
-              aria-label="커스텀 색상 선택"
-            />
+        {/* Custom Color Picker Button (Opens Visual Spectrum Popup) + HEX */}
+        <div className="bn-subcard p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-xs font-semibold text-[#8e8e98]">커스텀 컬러 직접 선택</span>
+            <span className="text-[11px] text-[var(--bn-muted)]">색상 버튼을 누르면 컬러 선택 팝업이 열립니다</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setModal({ type: 'colorPalette' })}
+              className="bn-btn-ghost px-3 py-2 flex items-center gap-2.5 cursor-pointer shrink-0"
+              title="클릭하여 팝업에서 색상 선택"
+              aria-label="커스텀 색상 팝업 열기"
+            >
+              <span
+                className="w-6 h-6 rounded-lg border shrink-0"
+                style={{
+                  background: previewTokens.hex,
+                  borderColor: 'rgba(255,255,255,0.45)',
+                  boxShadow: `0 0 10px ${previewTokens.soft}`
+                }}
+              />
+              <span className="text-xs font-bold text-[#f5f5f3]">색상 선택</span>
+            </button>
             <input
               type="text"
               value={hexDraft}
               onChange={(e) => handleHexChange(e.target.value)}
               placeholder="#2563EB"
-              className="bn-input w-32 px-3 py-2 text-sm font-mono uppercase"
+              className="bn-input w-28 px-3 py-2 text-sm font-mono uppercase"
             />
-            <div
-              className="px-4 py-2 rounded text-sm font-bold border"
+            <button
+              type="button"
+              onClick={() => setModal({ type: 'colorPalette' })}
+              className="px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer transition hover:opacity-90"
               style={{
                 borderColor: previewTokens.hex,
                 background: previewTokens.soft,
                 color: previewTokens.hex
               }}
+              title="클릭하여 팝업에서 다른 색상 고르기"
             >
-              적용 미리보기
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 pt-1">
-            {CURATED_PALETTE_SWATCHES.map((sw) => {
-              const active = state.accent === 'custom' && state.customAccentHex.toUpperCase() === sw.hex.toUpperCase();
-              return (
-                <button
-                  key={sw.hex}
-                  type="button"
-                  onClick={() => handleHexChange(sw.hex)}
-                  className="border px-2.5 py-2 rounded flex items-center gap-2 text-left cursor-pointer"
-                  style={{
-                    background: 'var(--bn-surface)',
-                    borderColor: active ? '#f5f5f3' : 'var(--bn-border)'
-                  }}
-                >
-                  <span className="w-4 h-4 rounded-[2px] shrink-0" style={{ background: sw.hex }} />
-                  <span className="text-xs text-[#e4e4ec] truncate">{sw.name}</span>
-                </button>
-              );
-            })}
+              {!state.christmasMode && state.accent === 'custom' ? '✓ 적용 중' : '미리보기'}
+            </button>
           </div>
         </div>
       </section>
+      </>
+      )}
 
-      {/* 3. Brewing & Equipment Preferences */}
+      {/* [GROUP 2: 추출 · 장비] 3. Brewing & Equipment Preferences */}
+      {activeGroup === 'brew' && (
       <section className="bn-card p-5 space-y-3">
         <h2 className="text-base font-bold text-[#f5f5f3]">추출 · 장비 환경 설정</h2>
 
@@ -1283,8 +1270,11 @@ export const SettingsTab: React.FC = () => {
           </div>
         </div>
       </section>
+      )}
 
-      {/* 4. Gemini Vision & Realtime Recipe AI Key */}
+      {/* [GROUP 3: AI · 포토 연동] 4. Gemini Vision & Realtime Recipe AI Key + Barista Skill + Google Photos */}
+      {activeGroup === 'integrations' && (
+      <>
       <section className="bn-card p-5 space-y-3.5">
         <div className="flex items-start justify-between gap-2 flex-wrap">
           <div>
@@ -1502,7 +1492,210 @@ export const SettingsTab: React.FC = () => {
         )}
       </section>
 
-      {/* 5. Data Backup & Restore */}
+      {/* 4-C. Google Photos Specific Album Auto-Upload */}
+      <section className="bn-card p-5 space-y-4">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="min-w-[240px] flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <IconCamera size={16} />
+              <h2 className="text-base font-bold text-[#f5f5f3]">구글 포토 특정 앨범 자동 업로드</h2>
+              <span
+                className="text-xs font-semibold px-2 py-0.5 rounded-[2px] border"
+                style={{
+                  borderColor:
+                    gphotosUrl.trim() && gphotosEnabled
+                      ? 'rgba(99, 176, 125, 0.45)'
+                      : 'var(--bn-border)',
+                  background:
+                    gphotosUrl.trim() && gphotosEnabled ? 'var(--bn-sage-soft)' : 'transparent',
+                  color: gphotosUrl.trim() && gphotosEnabled ? 'var(--bn-sage)' : 'var(--bn-muted)'
+                }}
+              >
+                {gphotosUrl.trim()
+                  ? gphotosEnabled
+                    ? `자동 업로드 ON (${gphotosAlbum || 'BREWNOTE 추출 기록'})`
+                    : '일시 중지'
+                  : '미설정'}
+              </span>
+            </div>
+            <p className="text-sm text-[#8e8e98] mt-1 leading-relaxed">
+              추출 기록에서 사진을 찍거나 첨부해 저장할 때 내 구글 계정의 <strong>지정한 구글 포토 앨범</strong>(없으면 자동 생성)으로 자동 백업하며, 기록을 삭제하거나 사진을 교체하면 해당 앨범에서도 사진이 자동으로 제거됩니다.
+            </p>
+            <p className="text-xs text-[#6f6f7b] mt-1">
+              ※ 구글 포토 공식 API 보안 정책상 외부 앱의 &apos;전체 보관함/휴지통 영구 삭제&apos; API는 제공되지 않아 지정된 전용 앨범 목록에서 자동 제외됩니다.
+            </p>
+          </div>
+
+          {gphotosUrl.trim() && (
+            <button
+              type="button"
+              onClick={handleToggleGooglePhotosEnabled}
+              className={`px-3.5 py-1.5 text-xs font-bold shrink-0 ${
+                gphotosEnabled ? 'bn-btn-accent' : 'bn-pill'
+              }`}
+            >
+              {gphotosEnabled ? 'ON' : 'OFF'}
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div>
+            <label className="text-xs text-[#9a9aa6] font-semibold">저장할 구글 포토 앨범 이름</label>
+            <input
+              type="text"
+              value={gphotosAlbum}
+              onChange={(e) => setGphotosAlbum(e.target.value)}
+              placeholder="BREWNOTE 추출 기록"
+              className="bn-input w-full px-3 py-2 text-sm mt-1"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="text-xs text-[#9a9aa6] font-semibold">Google Apps Script 웹 앱 URL</label>
+            <input
+              type="url"
+              value={gphotosUrl}
+              onChange={(e) => setGphotosUrl(e.target.value)}
+              placeholder="https://script.google.com/macros/s/.../exec"
+              className="bn-input w-full px-3 py-2 text-sm font-mono mt-1"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <input
+              type="password"
+              value={gphotosSecret}
+              onChange={(e) => setGphotosSecret(e.target.value)}
+              placeholder="선택: 보안 키 (SECRET_KEY 사용 시)"
+              className="bn-input w-52 px-3 py-2 text-xs font-mono"
+            />
+            <button
+              type="button"
+              disabled={testingGphotos || uploadingSamplePhoto}
+              onClick={() => void handleSaveAndTestGooglePhotos()}
+              className="bn-btn-accent px-4 py-2 text-xs font-bold"
+            >
+              {testingGphotos ? '연결 · 앨범 확인 중...' : '1. 연결 · 앨범 저장'}
+            </button>
+            <button
+              type="button"
+              disabled={testingGphotos || uploadingSamplePhoto || removingSamplePhoto}
+              onClick={() => void handleTestSamplePhotoUpload()}
+              className="bn-btn-ghost px-3.5 py-2 text-xs font-bold"
+            >
+              <IconUpload size={13} />
+              <span>{uploadingSamplePhoto ? '테스트 사진 전송 중...' : '2. 테스트 사진 올려보기'}</span>
+            </button>
+            {lastSampleMedia && (
+              <button
+                type="button"
+                disabled={removingSamplePhoto}
+                onClick={() => void handleTestSamplePhotoRemove()}
+                className="bn-btn-ghost px-3.5 py-2 text-xs font-bold text-[#e03e36]"
+              >
+                {removingSamplePhoto ? '앨범에서 제거 중...' : '3. 테스트 사진 앨범 삭제 확인'}
+              </button>
+            )}
+            {gphotosUrl.trim() && (
+              <button
+                type="button"
+                onClick={handleDisconnectGooglePhotos}
+                className="bn-btn-ghost px-3 py-2 text-xs text-[#e03e36]"
+              >
+                초기화
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setGphotosGuideOpen((v) => !v)}
+            className="bn-btn-ghost px-3 py-2 text-xs font-semibold"
+          >
+            {gphotosGuideOpen ? '▲ 연동 스크립트 접기' : '▼ 무료 구글 포토 연동 스크립트 · 설정 가이드'}
+          </button>
+        </div>
+
+        {gphotosMsg && (
+          <div
+            className="text-xs font-medium space-y-1"
+            style={{ color: gphotosMsg.ok ? 'var(--bn-sage)' : 'var(--bn-warn)' }}
+          >
+            <div>{gphotosMsg.text}</div>
+            {gphotosMsg.url && (
+              <div>
+                <a
+                  href={gphotosMsg.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-bold text-[#f5f5f3]"
+                >
+                  ↗ 업로드된 구글 포토 사진 바로 열기
+                </a>
+              </div>
+            )}
+          </div>
+        )}
+
+        {gphotosLastAt && (
+          <div className="text-xs text-[#8e8e98]">
+            마지막 사진 업로드: <strong className="text-[#d4d4dc] tabular">{formatSyncTime(gphotosLastAt)}</strong>
+          </div>
+        )}
+
+        {gphotosGuideOpen && (
+          <div className="bn-subcard p-3.5 space-y-3 text-xs text-[#b4b4be] leading-relaxed">
+            <div className="font-bold text-[#f5f5f3]">구글 포토 전용 앨범 자동 업로드 1회 연결 방법 (무료 · 로그인 만료 없음)</div>
+            <ol className="list-decimal pl-4 space-y-1">
+              <li>
+                <a
+                  href="https://script.google.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline text-[#f5f5f3]"
+                >
+                  Google Apps Script (script.google.com)
+                </a>
+                에서 <strong>새 프로젝트</strong>를 만듭니다.
+              </li>
+              <li>
+                좌측 <strong>프로젝트 설정(⚙)</strong>에서 <code>&quot;편집기에 appsscript.json 매니페스트 파일 표시&quot;</code>를 체크하고, Google Cloud 프로젝트(Photos Library API 사용 설정됨) 번호를 연결합니다.
+              </li>
+              <li>
+                아래 두 복사 버튼으로 <code>appsscript.json</code>과 <code>Code.gs</code>를 각각 붙여넣고 저장합니다.
+              </li>
+              <li>
+                우측 상단 <strong>배포 → 새 배포 → 유형: 웹 앱</strong> (실행 주체: <strong>나</strong>, 액세스 권한: <strong>모든 사용자</strong>)으로 배포한 뒤, 발급된 <code>https://script.google.com/macros/s/.../exec</code> 주소를 위 칸에 붙여넣고 <strong>연결 테스트 · 앨범 저장</strong>을 누르면 완료됩니다.
+              </li>
+            </ol>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => void handleCopyText(GOOGLE_APPS_SCRIPT_MANIFEST, 'appsscript.json')}
+                className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold"
+              >
+                <IconClipboard size={13} />
+                <span>appsscript.json 복사</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyText(GOOGLE_APPS_SCRIPT_CODE, 'Code.gs')}
+                className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold"
+              >
+                <IconClipboard size={13} />
+                <span>Code.gs 스크립트 복사</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+      </>
+      )}
+
+      {/* [GROUP 4: 동기화 · 백업] 5. Data Backup & Restore */}
+      {activeGroup === 'sync' && (
       <section className="bn-card p-5 space-y-3">
         <div>
           <h2 className="text-base font-bold text-[#f5f5f3]">데이터 백업 · 복원 (JSON)</h2>
@@ -1532,6 +1725,7 @@ export const SettingsTab: React.FC = () => {
           />
         </div>
       </section>
+      )}
     </div>
   );
 };

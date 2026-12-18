@@ -15,28 +15,42 @@ export const BottomNav: React.FC = () => {
   const { state, setTab } = useBrew();
 
   return (
-    <nav
-      className="bn-bottom-nav fixed left-0 right-0 bottom-0 z-30 h-[64px] backdrop-blur-md border-t items-center justify-around px-1 transition-colors"
-      style={{
-        background: 'color-mix(in srgb, var(--bn-surface) 95%, transparent)',
-        borderColor: 'var(--bn-border)'
-      }}
-    >
-      {MOBILE_TABS.map(({ id, label, Icon }) => {
-        const active = state.tab === id;
-        return (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setTab(id)}
-            className="flex flex-col items-center justify-center gap-1 flex-1 py-1.5 cursor-pointer"
-            style={{ color: active ? 'var(--bn-accent)' : 'var(--bn-muted)' }}
-          >
-            <Icon size={18} />
-            <span className={`text-xs leading-none ${active ? 'font-bold' : 'font-medium'}`}>{label}</span>
-          </button>
-        );
-      })}
-    </nav>
+    <div className="bn-bottom-nav sticky bottom-2 z-30 px-1.5 pb-1 pt-1 pointer-events-none">
+      <nav
+        className="pointer-events-auto w-full h-[58px] rounded-[22px] border flex items-center justify-around px-1.5 transition-all"
+        style={{
+          background: 'var(--bn-dock-bg)',
+          backdropFilter: 'blur(36px) saturate(220%) brightness(1.1)',
+          WebkitBackdropFilter: 'blur(36px) saturate(220%) brightness(1.1)',
+          borderColor: 'var(--bn-dock-border)',
+          boxShadow: 'var(--bn-dock-shadow)'
+        }}
+      >
+        {MOBILE_TABS.map(({ id, label, Icon }) => {
+          const active = state.tab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTab(id)}
+              className="flex flex-col items-center justify-center gap-0.5 flex-1 h-[46px] rounded-[16px] cursor-pointer transition-all"
+              style={{
+                color: active ? 'var(--bn-dock-active-fg)' : 'var(--bn-muted)',
+                background: active ? 'var(--bn-dock-active-bg)' : 'transparent',
+                border: active ? '1px solid rgba(255, 255, 255, 0.34)' : '1px solid transparent',
+                boxShadow: active
+                  ? '0 8px 18px -6px color-mix(in srgb, var(--bn-accent) 46%, transparent), inset 0 1.5px 0.5px rgba(255, 255, 255, 0.52)'
+                  : undefined
+              }}
+            >
+              <Icon size={17} />
+              <span className={`text-[10.5px] leading-none mt-0.5 ${active ? 'font-extrabold' : 'font-medium'}`}>
+                {label}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+    </div>
   );
 };

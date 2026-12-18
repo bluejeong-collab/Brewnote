@@ -14,7 +14,7 @@ const FEEDBACK_LABEL: Record<string, string> = {
 };
 
 export const LogsTab: React.FC = () => {
-  const { state, setModal, setTab, deleteLog, uploadLogPhotoToGoogle, uploadingPhotoLogId } = useBrew();
+  const { state, setModal, openSettings, deleteLog, uploadLogPhotoToGoogle, uploadingPhotoLogId } = useBrew();
   const [filter, setFilter] = useState<'all' | 'drip' | 'espresso'>('all');
   const gphotosReady = isGooglePhotosReady();
 
@@ -26,25 +26,25 @@ export const LogsTab: React.FC = () => {
   const totalBeansUsed = Math.round(state.logs.reduce((acc, l) => acc + l.doseG, 0));
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-3 gap-3">
-        <div className="bn-card p-4">
+    <div className="space-y-3">
+      <div className="grid grid-cols-3 gap-2">
+        <div className="bn-card p-3.5">
           <div className="text-xs text-[#9a9aa6]">총 추출 기록</div>
-          <div className="text-2xl font-bold tabular text-[#f5f5f3] mt-1">{state.logs.length}회</div>
+          <div className="text-xl sm:text-2xl font-bold tabular text-[#f5f5f3] mt-1">{state.logs.length}회</div>
         </div>
-        <div className="bn-card p-4">
+        <div className="bn-card p-3.5">
           <div className="text-xs text-[#9a9aa6]">평균 별점</div>
-          <div className="text-2xl font-bold tabular mt-1" style={{ color: 'var(--bn-accent)' }}>
+          <div className="text-xl sm:text-2xl font-bold tabular mt-1" style={{ color: 'var(--bn-accent)' }}>
             ★ {avgRating}
           </div>
         </div>
-        <div className="bn-card p-4">
+        <div className="bn-card p-3.5">
           <div className="text-xs text-[#9a9aa6]">누적 원두 소비</div>
-          <div className="text-2xl font-bold tabular text-[#f5f5f3] mt-1">{totalBeansUsed}g</div>
+          <div className="text-xl sm:text-2xl font-bold tabular text-[#f5f5f3] mt-1">{totalBeansUsed}g</div>
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 px-0.5">
         {(
           [
             ['all', '전체'],
@@ -191,7 +191,7 @@ export const LogsTab: React.FC = () => {
                     ) : (
                       <button
                         type="button"
-                        onClick={() => setTab('settings')}
+                        onClick={() => openSettings('integrations')}
                         className="bn-btn-ghost px-2.5 py-1 text-xs text-[#b4b4be]"
                       >
                         <IconSettings size={12} />

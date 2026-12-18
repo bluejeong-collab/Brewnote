@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useBrew } from '../context/BrewContext';
 import { DRIPPERS, POUR_METHODS } from '../data/equipment';
-import { ACCENT_PRESETS, CURATED_PALETTE_SWATCHES, FLAVOR_CHIPS } from '../data/defaults';
+import { ACCENT_PRESETS, FLAVOR_CHIPS } from '../data/defaults';
 import { POUR_TECHNIQUES } from '../data/techniques';
 import { fmtTime } from '../utils/brewCalc';
 import { parseBeanFromTextAndUrl, tryFetchBeanMetadata } from '../utils/beanParser';
 import { analyzeBeanImagesWithGemini, getSavedGeminiApiKey } from '../utils/geminiVision';
 import { isGooglePhotosReady, prepareLogPhoto } from '../utils/googlePhotos';
-import { computeCustomAccentTokens, normalizeHex } from '../utils/color';
+import { computeCustomAccentTokens, hexToHsv, hsvToHex, normalizeHex } from '../utils/color';
 import { IconCamera, IconClipboard, IconImage, IconLink, IconSettings, IconSparkles, IconTent } from './Icons';
 import type { BrewMode, DripTierId, EspTierId, SensoryProfile } from '../types';
 
@@ -24,21 +24,26 @@ const ModalShell: React.FC<{
     }}
   >
     <div
-      className="bn-card w-full max-w-lg max-h-[88vh] flex flex-col overflow-hidden border"
-      style={{ background: 'var(--bn-surface)', borderColor: 'var(--bn-border-strong)' }}
+      className="bn-card bn-modal-card w-full max-w-lg max-h-[88vh] flex flex-col overflow-hidden border"
+      style={{
+        background: 'var(--bn-modal-bg)',
+        backdropFilter: 'blur(32px) saturate(195%)',
+        WebkitBackdropFilter: 'blur(32px) saturate(195%)',
+        borderColor: 'var(--bn-border-strong)'
+      }}
     >
       <div
         className="px-4 py-3.5 border-b flex items-start justify-between gap-2 shrink-0"
         style={{ borderColor: 'var(--bn-border)' }}
       >
         <div>
-          <h3 className="text-[15px] font-bold text-[#f5f5f3] flex items-center gap-1.5">{title}</h3>
-          {subtitle && <p className="text-[11px] text-[#8e8e98] mt-0.5">{subtitle}</p>}
+          <h3 className="text-[15px] font-bold text-[#f9fafb] flex items-center gap-1.5">{title}</h3>
+          {subtitle && <p className="text-[11px] text-[var(--bn-muted)] mt-0.5">{subtitle}</p>}
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="bn-btn-ghost w-7 h-7 text-xs flex items-center justify-center shrink-0"
+          className="bn-btn-ghost w-7 h-7 !rounded-full text-xs flex items-center justify-center shrink-0"
           aria-label="닫기"
         >
           ✕
@@ -54,7 +59,7 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
   initialText = '',
   initialTitle = ''
 }) => {
-  const { closeModal, addBean, setTab, showToast } = useBrew();
+  const { closeModal, addBean, openSettings, showToast } = useBrew();
   const [urlInput, setUrlInput] = useState(initialUrl);
   const [pasteInput, setPasteInput] = useState(
     [initialTitle, initialText].filter(Boolean).join('\n').trim()
@@ -363,7 +368,7 @@ const AddBeanModal: React.FC<{ initialUrl?: string; initialText?: string; initia
                 type="button"
                 onClick={() => {
                   closeModal();
-                  setTab('settings');
+                  openSettings('integrations');
                 }}
                 className="bn-btn-accent px-3 py-1.5 text-xs"
               >
@@ -1320,110 +1325,228 @@ const CampingGearModal: React.FC = () => {
   );
 };
 
+const POPUP_QUICK_SWATCHES: string[] = [
+  '#EF4444', '#F43F5E', '#EC4899', '#D946EF', '#A855F7', '#8B5CF6', '#6366F1', '#3B82F6',
+  '#2563EB', '#0EA5E9', '#06B6D4', '#14B8A6', '#10B981', '#22C55E', '#84CC16', '#EAB308',
+  '#F59E0B', '#F97316', '#EA580C', '#D48C4E', '#A16207', '#64748B', '#94A3B8', '#F8FAFC'
+];
+
 const ColorPaletteModal: React.FC = () => {
-  const { state, closeModal, setAccent, setCustomAccentHex } = useBrew();
-  const [hexDraft, setHexDraft] = useState(state.customAccentHex);
+  const { state, closeModal, setAccent, setCustomAccentHex, toggleChristmasMode, showToast } = useBrew();
+
+  const initialSnapshotRef = useRef({
+    accent: state.accent,
+    customAccentHex: state.customAccentHex,
+    christmasMode: Boolean(state.christmasMode)
+  });
+
+  const startHex = normalizeHex(state.customAccentHex) || '#2563EB';
+  const [hsv, setHsv] = useState(() => hexToHsv(startHex));
+  const [hexDraft, setHexDraft] = useState(startHex);
 
   const previewTokens = computeCustomAccentTokens(hexDraft);
 
-  const handleHexChange = (val: string) => {
-    setHexDraft(val);
-    const valid = normalizeHex(val);
-    if (valid) setCustomAccentHex(valid);
+  const applyHexLive = (nextHex: string, syncHsv = true) => {
+    setHexDraft(nextHex);
+    const valid = normalizeHex(nextHex);
+    if (valid) {
+      if (syncHsv) setHsv(hexToHsv(valid));
+      setCustomAccentHex(valid);
+    }
+  };
+
+  const updateFromSvPad = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const s = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const v = Math.max(0, Math.min(1, 1 - (e.clientY - rect.top) / rect.height));
+    const nextHsv = { h: hsv.h, s, v };
+    setHsv(nextHsv);
+    const nextHex = hsvToHex(nextHsv.h, nextHsv.s, nextHsv.v);
+    setHexDraft(nextHex);
+    setCustomAccentHex(nextHex);
+  };
+
+  const updateFromHueBar = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const h = Math.round(ratio * 360);
+    const nextHsv = { ...hsv, h: h >= 360 ? 359 : h };
+    setHsv(nextHsv);
+    const nextHex = hsvToHex(nextHsv.h, nextHsv.s, nextHsv.v);
+    setHexDraft(nextHex);
+    setCustomAccentHex(nextHex);
+  };
+
+  const handleCancel = () => {
+    const snap = initialSnapshotRef.current;
+    if (snap.accent === 'custom') {
+      setCustomAccentHex(snap.customAccentHex);
+    } else {
+      setAccent(snap.accent);
+    }
+    if (snap.christmasMode !== Boolean(state.christmasMode)) {
+      toggleChristmasMode();
+    }
+    closeModal();
+  };
+
+  const handleConfirm = () => {
+    const valid = normalizeHex(hexDraft) || previewTokens.hex;
+    setCustomAccentHex(valid);
+    showToast(`커스텀 강조색상(${valid})이 적용되었습니다`);
+    closeModal();
   };
 
   return (
     <ModalShell
-      title="강조색상 커스텀 팔레트"
-      subtitle="원하는 포인트 컬러를 선택하면 텍스트 명도 대비가 자동 계산되어 즉시 반영됩니다."
+      title="커스텀 컬러 선택"
+      subtitle="색상 패드를 터치·드래그하거나 아래 색상 칩을 눌러 원하는 컬러를 바로 골라보세요."
       onClose={closeModal}
     >
-      {/* Live Picker + HEX */}
-      <div className="bn-subcard p-3.5 space-y-3">
-        <div className="flex items-center gap-3">
-          <input
-            type="color"
-            value={previewTokens.hex}
-            onChange={(e) => handleHexChange(e.target.value)}
-            className="w-12 h-10 rounded cursor-pointer bg-transparent border-0"
+      {/* 1. Interactive 2D Saturation / Brightness Spectrum Pad + 360° Hue Slider */}
+      <div className="space-y-3">
+        <div
+          className="relative w-full h-44 rounded-2xl overflow-hidden border touch-none select-none cursor-crosshair"
+          style={{
+            backgroundColor: `hsl(${hsv.h}, 100%, 50%)`,
+            borderColor: 'var(--bn-border-strong)'
+          }}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            updateFromSvPad(e);
+          }}
+          onPointerMove={(e) => {
+            if (e.buttons === 1 || e.pointerType === 'touch') {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                updateFromSvPad(e);
+              }
+            }
+          }}
+        >
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{ background: 'linear-gradient(to right, #ffffff, rgba(255,255,255,0))' }}
           />
-          <div className="flex-1 space-y-1">
-            <div className="text-[11px] text-[#8e8e98]">HEX 코드 직접 입력</div>
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{ background: 'linear-gradient(to top, #000000, rgba(0,0,0,0))' }}
+          />
+          <span
+            className="pointer-events-none absolute w-5 h-5 rounded-full border-2 border-white -translate-x-1/2 -translate-y-1/2"
+            style={{
+              left: `${hsv.s * 100}%`,
+              top: `${(1 - hsv.v) * 100}%`,
+              background: previewTokens.hex,
+              boxShadow: '0 2px 8px rgba(0,0,0,0.65)'
+            }}
+          />
+        </div>
+
+        {/* Rainbow Hue Slider */}
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-[11px] text-[var(--bn-muted)]">
+            <span>색상 스펙트럼 (좌우 드래그)</span>
+            <span className="font-mono font-bold text-[#f5f5f3]">{previewTokens.hex}</span>
+          </div>
+          <div
+            className="relative w-full h-6 rounded-full border touch-none select-none cursor-pointer"
+            style={{
+              borderColor: 'var(--bn-border-strong)',
+              background:
+                'linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)'
+            }}
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              updateFromHueBar(e);
+            }}
+            onPointerMove={(e) => {
+              if (e.buttons === 1 || e.pointerType === 'touch') {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  updateFromHueBar(e);
+                }
+              }
+            }}
+          >
+            <span
+              className="pointer-events-none absolute top-1/2 w-6 h-6 rounded-full border-2 border-white -translate-x-1/2 -translate-y-1/2"
+              style={{
+                left: `${(hsv.h / 360) * 100}%`,
+                background: `hsl(${hsv.h}, 100%, 50%)`,
+                boxShadow: '0 2px 6px rgba(0,0,0,0.6)'
+              }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Quick Visual Color Chips (No Code Memorization Needed) */}
+      <div className="bn-subcard p-3 space-y-2">
+        <div className="text-[11px] font-semibold text-[var(--bn-muted)]">빠른 색상 칩 선택</div>
+        <div className="grid grid-cols-8 gap-2">
+          {POPUP_QUICK_SWATCHES.map((swHex) => {
+            const isSelected = previewTokens.hex.toUpperCase() === swHex.toUpperCase();
+            return (
+              <button
+                key={swHex}
+                type="button"
+                onClick={() => applyHexLive(swHex, true)}
+                aria-label={`색상 ${swHex}`}
+                title={swHex}
+                className="w-full aspect-square rounded-full cursor-pointer transition-transform hover:scale-110"
+                style={{
+                  background: swHex,
+                  border: isSelected ? '2.5px solid #ffffff' : '1px solid rgba(255,255,255,0.22)',
+                  boxShadow: isSelected ? `0 0 0 2px ${swHex}, 0 4px 10px rgba(0,0,0,0.45)` : undefined
+                }}
+              />
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 3. Live Preview & Optional HEX Code */}
+      <div className="bn-subcard p-3 flex items-center justify-between gap-2.5 flex-wrap">
+        <div className="flex items-center gap-2.5">
+          <span
+            className="w-9 h-9 rounded-xl border shrink-0"
+            style={{
+              background: previewTokens.hex,
+              borderColor: 'rgba(255,255,255,0.35)',
+              boxShadow: `0 6px 16px -4px ${previewTokens.soft}`
+            }}
+          />
+          <div>
+            <div className="text-[11px] text-[var(--bn-muted)]">선택된 컬러 코드</div>
             <input
               type="text"
               value={hexDraft}
-              onChange={(e) => handleHexChange(e.target.value)}
+              onChange={(e) => applyHexLive(e.target.value, true)}
               placeholder="#2563EB"
-              className="bn-input w-full px-2.5 py-1.5 text-xs font-mono uppercase"
+              className="bn-input w-28 px-2.5 py-1 text-xs font-mono uppercase mt-0.5"
             />
           </div>
-          <div
-            className="px-3 py-2 rounded text-xs font-bold shrink-0 border"
-            style={{
-              borderColor: previewTokens.hex,
-              background: previewTokens.soft,
-              color: previewTokens.hex
-            }}
-          >
-            미리보기
-          </div>
         </div>
+
+        <span
+          className="px-3.5 py-2 rounded-xl text-xs font-bold border"
+          style={{
+            background: previewTokens.hex,
+            color: previewTokens.fg,
+            borderColor: previewTokens.border
+          }}
+        >
+          버튼 미리보기
+        </span>
       </div>
 
-      {/* Default 6 Presets */}
-      <div className="space-y-1.5">
-        <div className="text-[11px] font-bold text-[#8e8e98]">기본 프리셋 (6색)</div>
-        <div className="grid grid-cols-3 gap-1.5">
-          {ACCENT_PRESETS.map((p) => {
-            const active = state.accent === p.id;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => {
-                  setAccent(p.id);
-                  setHexDraft(p.hex);
-                }}
-                className="bn-subcard px-2.5 py-2 flex items-center gap-2 text-left cursor-pointer"
-                style={{
-                  borderColor: active ? '#f5f5f3' : 'rgba(255,255,255,0.06)'
-                }}
-              >
-                <span className="w-4 h-4 rounded-[2px] shrink-0" style={{ background: p.hex }} />
-                <span className="text-[11px] text-[#f5f5f3] truncate">{p.name}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 12 Extended Curated Swatches */}
-      <div className="space-y-1.5">
-        <div className="text-[11px] font-bold text-[#8e8e98]">확장 컬러 팔레트 (12색)</div>
-        <div className="grid grid-cols-3 gap-1.5">
-          {CURATED_PALETTE_SWATCHES.map((sw) => {
-            const active = state.accent === 'custom' && state.customAccentHex.toUpperCase() === sw.hex.toUpperCase();
-            return (
-              <button
-                key={sw.hex}
-                type="button"
-                onClick={() => handleHexChange(sw.hex)}
-                className="bn-subcard px-2.5 py-2 flex items-center gap-2 text-left cursor-pointer"
-                style={{
-                  borderColor: active ? '#f5f5f3' : 'rgba(255,255,255,0.06)'
-                }}
-              >
-                <span className="w-4 h-4 rounded-[2px] shrink-0" style={{ background: sw.hex }} />
-                <span className="text-[11px] text-[#d6d6dc] truncate">{sw.name}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="flex justify-end pt-2 border-t border-white/[0.06]">
-        <button type="button" onClick={closeModal} className="bn-btn-accent px-4 py-2 text-xs">
-          적용 완료
+      <div className="flex items-center justify-end gap-2 pt-2 border-t" style={{ borderColor: 'var(--bn-border)' }}>
+        <button type="button" onClick={handleCancel} className="bn-btn-ghost px-4 py-2 text-xs font-semibold">
+          취소
+        </button>
+        <button type="button" onClick={handleConfirm} className="bn-btn-accent px-4 py-2 text-xs font-bold">
+          이 색상 적용
         </button>
       </div>
     </ModalShell>
@@ -1807,27 +1930,64 @@ const EditLogModal: React.FC<{ logId: string }> = ({ logId }) => {
           </div>
         </div>
 
-        {/* 5 Sensory Sliders */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 pt-1">
-          {EDIT_SENSORY_ITEMS.map((item) => (
-            <div key={item.key} className="space-y-1">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[#b0b0ba]">{item.label}</span>
-                <span className="font-bold tabular text-[#f5f5f3]">{sensory[item.key]} / 5</span>
-              </div>
-              <input
-                type="range"
-                min={1}
-                max={5}
-                step={1}
-                value={sensory[item.key]}
-                onChange={(e) =>
-                  setSensory((prev) => ({ ...prev, [item.key]: Number(e.target.value) }))
-                }
-                className="bn-range"
-              />
-            </div>
-          ))}
+        {/* 5 Sensory Wide Inline Touch Bars */}
+        <div className="space-y-1.5 pt-1">
+          <label className="text-[11px] text-[#8e8e98]">향미 밸런스 (1 약함 ~ 5 강함)</label>
+          <div className="space-y-1.5">
+            {EDIT_SENSORY_ITEMS.map((item) => {
+              const curVal = sensory[item.key] || 3;
+              return (
+                <div
+                  key={item.key}
+                  className="flex items-center rounded-[4px] border overflow-hidden"
+                  style={{
+                    background: 'var(--bn-subcard)',
+                    borderColor: 'var(--bn-border-strong)'
+                  }}
+                >
+                  <div
+                    className="w-[68px] shrink-0 px-2.5 py-1.5 flex items-center justify-between border-r text-xs"
+                    style={{ borderColor: 'var(--bn-border)' }}
+                  >
+                    <span className="font-bold text-[#f5f5f3]">{item.label}</span>
+                    <span className="font-extrabold tabular" style={{ color: 'var(--bn-accent)' }}>
+                      {curVal}
+                    </span>
+                  </div>
+                  <div className="flex-1 grid grid-cols-5 gap-1 p-1">
+                    {[1, 2, 3, 4, 5].map((lv) => {
+                      const isFilled = lv <= curVal;
+                      const isCurrent = lv === curVal;
+                      return (
+                        <button
+                          key={lv}
+                          type="button"
+                          onClick={() => setSensory((prev) => ({ ...prev, [item.key]: lv }))}
+                          className="h-8 rounded-[3px] text-xs tabular cursor-pointer transition"
+                          style={{
+                            background: isCurrent
+                              ? 'var(--bn-accent)'
+                              : isFilled
+                                ? 'var(--bn-accent-soft)'
+                                : 'var(--bn-track-bg)',
+                            border: isCurrent
+                              ? '1.5px solid var(--bn-accent)'
+                              : isFilled
+                                ? '1px solid var(--bn-accent-border)'
+                                : '1px solid var(--bn-border)',
+                            color: isCurrent ? 'var(--bn-accent-fg)' : isFilled ? 'var(--bn-ink)' : 'var(--bn-muted)',
+                            fontWeight: isCurrent ? 800 : 600
+                          }}
+                        >
+                          {lv}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
         {/* Flavor Chips */}
