@@ -1369,7 +1369,7 @@ export const SettingsTab: React.FC = () => {
             onChange={(e) => handleModelChange(e.target.value)}
             className="bn-input px-3 py-2 text-sm flex-1 min-w-[200px]"
           >
-            <option value="auto">자동 선택 (내 API 키의 최신 Flash 모델)</option>
+            <option value="auto">자동 선택 (초고속 Flash-Lite 우선 추천)</option>
             {availableModels.map((m) => (
               <option key={m} value={m}>
                 {m}

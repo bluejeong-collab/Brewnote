@@ -18,7 +18,129 @@ import {
   getRecipeGrindSpec
 } from './brewCalc';
 import { getBaristaSkillConfig } from './baristaSkill';
-import { discoverCandidateModels, getSavedGeminiApiKey, getSavedGeminiModel } from './geminiVision';
+import {
+  discoverCandidateModels,
+  extractGeminiResponseText,
+  getFastCachedOrFallbackModels,
+  getOptimalThinkingConfig,
+  getSavedGeminiApiKey,
+  getSavedGeminiModel
+} from './geminiVision';
+
+const RECIPE_CACHE_STORAGE = 'brewnote_ai_recipe_cache_v1';
+const RECIPE_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+const RECIPE_CACHE_MAX_ITEMS = 24;
+const MODEL_COOLDOWN_MS = 3 * 60 * 1000;
+const PER_ATTEMPT_TIMEOUT_MS = 15000;
+
+const FAST_RECIPE_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-3.6-flash',
+  'gemini-4-hydrogen',
+  'gemini-3.8-flash'
+];
+
+interface CachedRecipeEntry {
+  key: string;
+  savedAt: number;
+  recipe: Recipe;
+  model: string;
+  skillName?: string;
+}
+
+const memoryRecipeCache = new Map<string, CachedRecipeEntry>();
+const inFlightRequests = new Map<string, Promise<GenerateAiRecipeResult>>();
+const failedModelCooldowns = new Map<string, number>();
+let storageHydrated = false;
+
+function fastHash(input: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16);
+}
+
+function hydrateRecipeCacheFromStorage(): void {
+  if (storageHydrated) return;
+  storageHydrated = true;
+  try {
+    const raw = localStorage.getItem(RECIPE_CACHE_STORAGE);
+    if (!raw) return;
+    const list = JSON.parse(raw) as CachedRecipeEntry[];
+    if (!Array.isArray(list)) return;
+    const now = Date.now();
+    for (const item of list) {
+      if (item && typeof item.key === 'string' && item.recipe && now - item.savedAt < RECIPE_CACHE_TTL_MS) {
+        memoryRecipeCache.set(item.key, item);
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+}
+
+function persistRecipeCacheToStorage(): void {
+  try {
+    const now = Date.now();
+    const entries = Array.from(memoryRecipeCache.values())
+      .filter((e) => now - e.savedAt < RECIPE_CACHE_TTL_MS)
+      .sort((a, b) => b.savedAt - a.savedAt)
+      .slice(0, RECIPE_CACHE_MAX_ITEMS);
+    memoryRecipeCache.clear();
+    for (const e of entries) {
+      memoryRecipeCache.set(e.key, e);
+    }
+    localStorage.setItem(RECIPE_CACHE_STORAGE, JSON.stringify(entries));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function readCachedRecipe(cacheKey: string): GenerateAiRecipeResult | null {
+  hydrateRecipeCacheFromStorage();
+  const entry = memoryRecipeCache.get(cacheKey);
+  if (!entry) return null;
+  if (Date.now() - entry.savedAt >= RECIPE_CACHE_TTL_MS) {
+    memoryRecipeCache.delete(cacheKey);
+    return null;
+  }
+  return {
+    recipe: { ...entry.recipe },
+    model: entry.model,
+    skillName: entry.skillName,
+    fromCache: true,
+    elapsedMs: 0
+  };
+}
+
+function writeCachedRecipe(cacheKey: string, res: GenerateAiRecipeResult): void {
+  hydrateRecipeCacheFromStorage();
+  memoryRecipeCache.set(cacheKey, {
+    key: cacheKey,
+    savedAt: Date.now(),
+    recipe: { ...res.recipe },
+    model: res.model,
+    skillName: res.skillName
+  });
+  persistRecipeCacheToStorage();
+}
+
+function markModelCooldown(model: string): void {
+  failedModelCooldowns.set(model, Date.now() + MODEL_COOLDOWN_MS);
+}
+
+function isModelCoolingDown(model: string): boolean {
+  const until = failedModelCooldowns.get(model);
+  if (!until) return false;
+  if (Date.now() >= until) {
+    failedModelCooldowns.delete(model);
+    return false;
+  }
+  return true;
+}
 
 function isFallbackableError(status: number, msg: string): boolean {
   if (status === 404 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504) {
@@ -43,18 +165,32 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: numbe
 }
 
 /**
- * 스킬 원문 중 마크다운 표 출력을 강제하는 Section 4만 제외해 JSON 출력 모드와의 충돌을 제거합니다.
- * (입맛 취향, 장비/그라인더 캘리브레이션, 원두 케미스트리 매트릭스, 저장된 추출 후기는 100% 보존)
+ * JSON 단건 레시피 생성에 불필요하거나 충돌하는 섹션(2개 레시피 동시 출력 지시, 마크다운 출력 포맷,
+ * 반대 추출 모드의 미사용 장비 설명)을 슬림화하여 입력 토큰과 추론 지연을 절반 이하로 단축합니다.
+ * (입맛 취향, 현재 모드의 장비·그라인더 캘리브레이션, 원두 케미스트리 매트릭스, 저장된 추출 후기는 100% 보존)
  */
-function sanitizeSkillForJsonMode(rawSkill: string): string {
+function sanitizeSkillForJsonMode(rawSkill: string, mode: BrewMode): string {
   const trimmed = rawSkill.trim();
   // Remove YAML frontmatter
   let body = trimmed.replace(/^---[\s\S]*?---\s*/, '');
+  // Remove "## 3. Routing, Defaults & Feedback Persistence" ("Always output BOTH..." rule conflicts with single JSON output)
+  body = body.replace(
+    /##\s*3\.\s*Routing,\s*Defaults[\s\S]*?(?=##\s*4\.|##\s*Dialed-In Tasting Notes|$)/i,
+    ''
+  );
   // Remove "## 4. Required Output Formats" section up to "## Dialed-In Tasting Notes" (preserve tasting notes!)
   body = body.replace(
     /##\s*4\.\s*Required Output Formats[\s\S]*?(?=##\s*Dialed-In Tasting Notes|$)/i,
     ''
   );
+  // Prune opposite brew mode equipment blocks to reduce prompt tokens while preserving active mode & grinders
+  if (mode === 'drip') {
+    body = body.replace(/###\s*Espresso Machines[\s\S]*?(?=###\s*Grinders|##\s*2\.)/i, '');
+    body = body.replace(/[ \t]*\*\s*\*\*Espresso Beverage Ratios[\s\S]*?(?=\n##\s|$)/i, '');
+  } else {
+    body = body.replace(/###\s*Drippers\s*&\s*Brewers[\s\S]*?(?=###\s*Espresso Machines|###\s*Grinders|##\s*2\.)/i, '');
+    body = body.replace(/[ \t]*\*\s*\*\*Iced Pour-Over \(Flash Brew\)[^\n]*\n?/i, '');
+  }
   // Remove internal Gemini Gem tool instructions (system:skill-updater) that don't apply in REST API
   body = body.replace(/immediately expand `system:skill-updater`[^\n]*/gi, '');
   return body.replace(/\n{3,}/g, '\n\n').trim();
@@ -79,32 +215,85 @@ export interface GenerateAiRecipeResult {
   recipe: Recipe;
   model: string;
   skillName?: string;
+  fromCache?: boolean;
+  elapsedMs?: number;
 }
 
-function buildModelOrder(preferred: string, discovered: string[]): string[] {
+export interface GenerateAiRecipeOptions {
+  forceRefresh?: boolean;
+}
+
+function buildRecipeCacheKey(input: GenerateAiRecipeInput, cleanSkillText: string): string {
+  const { bean, mode, dripper, pourMethod, machine, grinder, doseG, isIced, isCampingMode, baseRecipe, recentLogs, styleHint } =
+    input;
+  const ctxKey = buildLiveContextKey({
+    beanId: bean?.id,
+    mode,
+    dripperId: dripper.id,
+    pourMethod,
+    machineId: machine.id,
+    grinderId: grinder.id,
+    doseG,
+    isIced
+  });
+  const beanLogsSig = (recentLogs || [])
+    .filter((l) => (bean ? l.beanId === bean.id || l.beanName === bean.name : false))
+    .slice(0, 3)
+    .map((l) => `${l.id}:${l.grinderSetting}:${l.tempC}:${l.tasteFeedback}:${l.notes || ''}`)
+    .join('|');
+  const metaSig = [
+    bean?.name || '',
+    bean?.roastLevel || '',
+    bean?.process || '',
+    bean?.roastDate || '',
+    bean?.nextDialInNote || '',
+    (bean?.flavorNotes || []).join(','),
+    isCampingMode ? 'camp' : 'home',
+    baseRecipe.id,
+    baseRecipe.dripTier || baseRecipe.espTier || '',
+    (styleHint || '').trim(),
+    beanLogsSig,
+    cleanSkillText
+  ].join('||');
+  return `rcp_${ctxKey}_${fastHash(metaSig)}`;
+}
+
+export function getCachedRealtimeAiRecipe(input: GenerateAiRecipeInput): GenerateAiRecipeResult | null {
+  const skill = getBaristaSkillConfig();
+  const cleanSkillText = skill.enabled ? sanitizeSkillForJsonMode(skill.content, input.mode) : '';
+  const cacheKey = buildRecipeCacheKey(input, cleanSkillText);
+  return readCachedRecipe(cacheKey);
+}
+
+export function prefetchRealtimeAiRecipe(input: GenerateAiRecipeInput, apiKeyOverride?: string): void {
+  const cleanKey = (apiKeyOverride ?? getSavedGeminiApiKey()).trim();
+  if (!cleanKey) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  if (getCachedRealtimeAiRecipe(input)) return;
+  void generateRealtimeAiRecipe(input, cleanKey, { forceRefresh: false }).catch(() => {
+    // Background prefetch failures are silent; explicit Step 04 generation will surface errors if needed
+  });
+}
+
+function buildModelOrder(preferred: string, candidatePool: string[]): string[] {
+  const explicitPreferred = preferred && preferred !== 'auto' ? [preferred] : [];
   const base = Array.from(
     new Set([
-      ...(preferred && preferred !== 'auto' ? [preferred] : []),
-      ...discovered,
-      'gemini-4-hydrogen',
-      'gemini-3.5-flash-lite',
-      'gemini-3.1-flash-lite'
+      ...explicitPreferred,
+      ...FAST_RECIPE_MODELS,
+      ...candidatePool
     ])
   ).filter(Boolean);
 
-  // 빠른 응답 모델(hydrogen / flash-lite)이 항상 상위 4개 안에 포함되도록 보장
-  const fast = base.find((m) => m.includes('hydrogen') || m.includes('flash-lite'));
-  if (fast && base.indexOf(fast) > 3) {
-    const withoutFast = base.filter((m) => m !== fast);
-    withoutFast.splice(2, 0, fast);
-    return withoutFast.slice(0, 6);
-  }
-  return base.slice(0, 6);
+  const healthy = base.filter((m) => !isModelCoolingDown(m));
+  const cooling = base.filter((m) => isModelCoolingDown(m));
+  return [...healthy, ...cooling].slice(0, 5);
 }
 
 export async function generateRealtimeAiRecipe(
   input: GenerateAiRecipeInput,
-  apiKeyOverride?: string
+  apiKeyOverride?: string,
+  options?: GenerateAiRecipeOptions
 ): Promise<GenerateAiRecipeResult> {
   const cleanKey = (apiKeyOverride ?? getSavedGeminiApiKey()).trim();
   if (!cleanKey) {
@@ -115,15 +304,44 @@ export async function generateRealtimeAiRecipe(
     throw new Error('오프라인 상태입니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.');
   }
 
-  const { models: discovered, authError } = await discoverCandidateModels(cleanKey);
-  if (authError) {
-    throw new Error(`Gemini API 인증 오류: ${authError}`);
-  }
-  const preferred = getSavedGeminiModel();
-  const models = buildModelOrder(preferred, discovered);
-
   const skill = getBaristaSkillConfig();
-  const cleanSkillText = skill.enabled ? sanitizeSkillForJsonMode(skill.content) : '';
+  const cleanSkillText = skill.enabled ? sanitizeSkillForJsonMode(skill.content, input.mode) : '';
+  const cacheKey = buildRecipeCacheKey(input, cleanSkillText);
+
+  if (!options?.forceRefresh) {
+    const cached = readCachedRecipe(cacheKey);
+    if (cached) {
+      return cached;
+    }
+    const existingFlight = inFlightRequests.get(cacheKey);
+    if (existingFlight) {
+      return existingFlight;
+    }
+  }
+
+  const taskPromise = executeRealtimeAiRecipeRequest(input, cleanKey, skill, cleanSkillText, cacheKey);
+  inFlightRequests.set(cacheKey, taskPromise);
+  try {
+    return await taskPromise;
+  } finally {
+    if (inFlightRequests.get(cacheKey) === taskPromise) {
+      inFlightRequests.delete(cacheKey);
+    }
+  }
+}
+
+async function executeRealtimeAiRecipeRequest(
+  input: GenerateAiRecipeInput,
+  cleanKey: string,
+  skill: { enabled: boolean; name: string },
+  cleanSkillText: string,
+  cacheKey: string
+): Promise<GenerateAiRecipeResult> {
+  const startedAt = Date.now();
+  // 사전 /v1beta/models 조회로 블로킹하지 않고 캐시 또는 초고속 기본 모델 풀로 즉시 요청 시작
+  const candidatePool = getFastCachedOrFallbackModels(cleanKey);
+  const preferred = getSavedGeminiModel();
+  let models = buildModelOrder(preferred, candidatePool);
 
   const {
     bean,
@@ -167,8 +385,10 @@ export async function generateRealtimeAiRecipe(
         `드리퍼: ${dripper.name} (${dripper.desc})`,
         `푸어 도구: ${pourMethod === 'simpledrip' ? 'TIMEMORE SimpleDrip (13홀 샤워 어시스트)' : '드립포트 (구스넥 케틀)'}`,
         `원두 도징량: ${doseG}g`,
-        `현재 선택된 베이스 스타일: ${baseRecipe.title}`,
-        styleHint ? `추가 요청 성향: ${styleHint}` : '추가 요청 성향: 커스텀 스킬의 기본 입맛 취향 최우선 적용'
+        `현재 선택된 베이스 스타일: ${baseRecipe.title}${
+          baseRecipe.dripTier === 'championship' ? ' (WBrC 챔피언십 기법 성향 반영)' : ''
+        }`,
+        styleHint ? `추가 요청 성향: ${styleHint}` : '추가 요청 성향: 커스텀 스킬의 기본 입맛 취향(산미 억제·단맛과 묵직한 바디) 최우선 적용'
       ].join('\n')
     : [
         `추출 방식: 에스프레소 (${isIced ? 'ICE' : 'HOT'})`,
@@ -271,29 +491,29 @@ export async function generateRealtimeAiRecipe(
     .filter(Boolean)
     .join('\n');
 
-  // geminiVision.ts와 동일한 가장 호환성 높은 단일 contents + application/json 구조 사용
-  const structuredBody = {
-    contents: [{ parts: [{ text: combinedPrompt }] }],
-    generationConfig: {
-      temperature: 0.3,
-      maxOutputTokens: 2048,
-      responseMimeType: 'application/json'
-    }
-  };
-
-  // 만약 responseMimeType을 지원하지 않거나 400 오류를 내는 모델용 최소 폴백 바디
+  // 만약 responseMimeType 또는 thinkingConfig를 지원하지 않는 모델용 최소 폴백 바디
   const plainFallbackBody = {
     contents: [{ parts: [{ text: combinedPrompt }] }],
     generationConfig: {
-      temperature: 0.3,
-      maxOutputTokens: 2048
+      maxOutputTokens: 4096
     }
   };
 
   const attemptErrors: string[] = [];
+  let refreshedModelsOnce = false;
 
-  for (const model of models) {
+  for (let mIdx = 0; mIdx < models.length; mIdx += 1) {
+    const model = models[mIdx];
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`;
+    const thinkingConfig = getOptimalThinkingConfig(model);
+    const structuredBody = {
+      contents: [{ parts: [{ text: combinedPrompt }] }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        maxOutputTokens: 4096,
+        ...(thinkingConfig ? { thinkingConfig } : {})
+      }
+    };
 
     for (const bodyVariant of [structuredBody, plainFallbackBody]) {
       try {
@@ -304,28 +524,47 @@ export async function generateRealtimeAiRecipe(
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(bodyVariant)
           },
-          45000
+          PER_ATTEMPT_TIMEOUT_MS
         );
 
         if (!resp.ok) {
           const errJson = await resp.json().catch(() => null);
           const msg = String(errJson?.error?.message || `HTTP ${resp.status}`);
-          if (resp.status === 400 && bodyVariant === structuredBody && /responseMimeType|JSON|schema/i.test(msg)) {
-            continue; // 같은 모델로 plainFallbackBody 재시도
-          }
-          if (resp.status === 401 || resp.status === 403) {
+          if (resp.status === 401 || resp.status === 403 || /API key not valid|API_KEY_INVALID/i.test(msg)) {
             throw new Error(`Gemini API 인증 오류: ${msg}`);
+          }
+          if (
+            resp.status === 400 &&
+            bodyVariant === structuredBody &&
+            /responseMimeType|JSON|schema|thinking|Invalid value|Unknown name/i.test(msg)
+          ) {
+            continue; // 같은 모델로 plainFallbackBody 재시도
           }
           attemptErrors.push(`${model}: ${msg}`);
           if (isFallbackableError(resp.status, msg)) {
+            markModelCooldown(model);
+            // 모든 기본 모델이 404일 경우에만 1회 실시간 모델 목록 조회 보강
+            if (resp.status === 404 && !refreshedModelsOnce && mIdx === models.length - 1) {
+              refreshedModelsOnce = true;
+              const { models: freshModels, authError } = await discoverCandidateModels(cleanKey);
+              if (authError) {
+                throw new Error(`Gemini API 인증 오류: ${authError}`);
+              }
+              for (const fm of freshModels) {
+                if (!models.includes(fm) && models.length < 8) {
+                  models = [...models, fm];
+                }
+              }
+            }
             break; // 다음 모델로 우회
           }
           break;
         }
 
         const json = await resp.json();
-        const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const rawText = extractGeminiResponseText(json);
         if (!rawText) {
+          markModelCooldown(model);
           attemptErrors.push(`${model}: 빈 응답`);
           break;
         }
@@ -453,13 +692,23 @@ export async function generateRealtimeAiRecipe(
           phases
         };
 
-        return { recipe: aiRecipe, model, skillName: skill.enabled ? skill.name : undefined };
+        failedModelCooldowns.delete(model);
+        const result: GenerateAiRecipeResult = {
+          recipe: aiRecipe,
+          model,
+          skillName: skill.enabled ? skill.name : undefined,
+          fromCache: false,
+          elapsedMs: Date.now() - startedAt
+        };
+        writeCachedRecipe(cacheKey, result);
+        return result;
       } catch (e) {
         if (e instanceof Error && e.message.startsWith('Gemini API 인증 오류:')) {
           throw e;
         }
+        markModelCooldown(model);
         const isAbort = e instanceof DOMException && e.name === 'AbortError';
-        const reason = isAbort ? '응답 시간 초과(45초)' : e instanceof Error ? e.message : '네트워크 오류';
+        const reason = isAbort ? '응답 시간 초과(15초)' : e instanceof Error ? e.message : '네트워크 오류';
         attemptErrors.push(`${model}: ${reason}`);
         break; // 다음 모델로 우회
       }
@@ -470,7 +719,7 @@ export async function generateRealtimeAiRecipe(
   const allNetworkFail = attemptErrors.length > 0 && attemptErrors.every((x) => /failed to fetch|network|시간 초과/i.test(x));
   if (allNetworkFail) {
     throw new Error(
-      `Gemini 서버 연결에 실패했습니다 (${uniqueSummary}). Wi-Fi/모바일 데이터·VPN/광고차단 앱 설정을 확인하거나 설정 탭에서 다른 모델(예: gemini-2.5-flash-lite)을 선택해 다시 시도해 주세요.`
+      `Gemini 서버 연결에 실패했습니다 (${uniqueSummary}). Wi-Fi/모바일 데이터·VPN/광고차단 앱 설정을 확인하거나 설정 탭에서 다른 모델(예: gemini-3.5-flash-lite)을 선택해 다시 시도해 주세요.`
     );
   }
   throw new Error(`Gemini API 오류: ${uniqueSummary || '사용 가능한 모델 응답을 받지 못했습니다.'}`);

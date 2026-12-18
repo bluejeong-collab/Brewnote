@@ -12,7 +12,11 @@ import {
   formatGrinderVal,
   getRecipeGrindSpec
 } from '../utils/brewCalc';
-import { generateRealtimeAiRecipe } from '../utils/geminiRecipe';
+import {
+  generateRealtimeAiRecipe,
+  getCachedRealtimeAiRecipe,
+  prefetchRealtimeAiRecipe
+} from '../utils/geminiRecipe';
 import { getBaristaSkillConfig } from '../utils/baristaSkill';
 import {
   getAutoAiRecipeEnabled,
@@ -158,12 +162,14 @@ export const BrewTab: React.FC = () => {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
   const [aiStyleHint, setAiStyleHint] = useState('');
+  const [lastAiMeta, setLastAiMeta] = useState<{ fromCache: boolean; elapsedMs: number } | null>(null);
   const [autoAiEnabled, setAutoAiEnabled] = useState<boolean>(() => getAutoAiRecipeEnabled());
   const [inlineApiKey, setInlineApiKey] = useState('');
   const [keyVersion, setKeyVersion] = useState(0);
   const [expandedRecipeIds, setExpandedRecipeIds] = useState<Record<string, boolean>>({});
   const [stepsExpanded, setStepsExpanded] = useState(false);
   const lastAutoAiContextRef = useRef<string>('');
+  const aiReqSeqRef = useRef<number>(0);
 
   // Section refs for guided scroll-down within each step
   const doseSectionRef = useRef<HTMLDivElement | null>(null);
@@ -351,7 +357,25 @@ export const BrewTab: React.FC = () => {
     scheduleStepAdvance(5);
   };
 
-  const runGenerateAiRecipe = async (advanceOnComplete: boolean) => {
+  const buildCurrentAiInput = () => ({
+    bean: activeBean,
+    mode: s.mode,
+    dripper: activeDripper,
+    pourMethod: s.pourMethod || 'kettle',
+    machine: activeMachine,
+    grinder: activeGrinder,
+    doseG: s.doseG,
+    isIced: s.isIced,
+    isCampingMode: state.campingMode,
+    baseRecipe,
+    recentLogs: state.logs,
+    styleHint: aiStyleHint.trim() || undefined
+  });
+
+  const fullAutoContextKey = `${currentContextKey}|${state.campingMode ? 'camp' : 'home'}|${aiStyleHint.trim()}`;
+  const isStep4Visible = step === 4 || (isUnfolded && step === 3);
+
+  const runGenerateAiRecipe = async (advanceOnComplete: boolean, forceRefresh = false) => {
     const key = getSavedGeminiApiKey();
     if (!key) {
       if (advanceOnComplete) {
@@ -360,38 +384,50 @@ export const BrewTab: React.FC = () => {
       }
       return;
     }
+
+    const inputPayload = buildCurrentAiInput();
+
+    // 이미 캐시된 조건 조합이고 강제 재생성이 아니면 스피너 없이 0ms 즉시 적용
+    if (!forceRefresh) {
+      const cached = getCachedRealtimeAiRecipe(inputPayload);
+      if (cached) {
+        aiReqSeqRef.current += 1;
+        setAiLoading(false);
+        setAiError('');
+        setLastAiMeta({ fromCache: true, elapsedMs: 0 });
+        applyLiveAiRecipe(cached.recipe);
+        if (advanceOnComplete) {
+          scheduleStepAdvance(5);
+        }
+        return;
+      }
+    }
+
+    const reqSeq = ++aiReqSeqRef.current;
     setAiLoading(true);
     setAiError('');
     try {
-      const res = await generateRealtimeAiRecipe(
-        {
-          bean: activeBean,
-          mode: s.mode,
-          dripper: activeDripper,
-          pourMethod: s.pourMethod || 'kettle',
-          machine: activeMachine,
-          grinder: activeGrinder,
-          doseG: s.doseG,
-          isIced: s.isIced,
-          isCampingMode: state.campingMode,
-          baseRecipe,
-          recentLogs: state.logs,
-          styleHint: aiStyleHint.trim() || undefined
-        },
-        key
-      );
+      const res = await generateRealtimeAiRecipe(inputPayload, key, { forceRefresh });
+      if (reqSeq !== aiReqSeqRef.current) return;
+      setLastAiMeta({ fromCache: Boolean(res.fromCache), elapsedMs: res.elapsedMs ?? 0 });
       applyLiveAiRecipe(res.recipe);
       if (advanceOnComplete) {
         scheduleStepAdvance(5);
       }
     } catch (e) {
+      if (reqSeq !== aiReqSeqRef.current) return;
       setAiError(e instanceof Error ? e.message : 'AI 맞춤 레시피 생성에 실패했습니다.');
     } finally {
-      setAiLoading(false);
+      if (reqSeq === aiReqSeqRef.current) {
+        setAiLoading(false);
+      }
     }
   };
 
-  const handleGenerateAiRecipe = () => runGenerateAiRecipe(true);
+  const handleGenerateAiRecipe = () => {
+    const shouldForceRefresh = isAiActive && !isAiStale;
+    void runGenerateAiRecipe(true, shouldForceRefresh);
+  };
 
   useEffect(() => {
     return () => {
@@ -430,17 +466,45 @@ export const BrewTab: React.FC = () => {
     showToast('Gemini API 키가 등록되었습니다 · 실시간 맞춤 레시피를 생성합니다');
   };
 
-  // 04 레시피 단계 진입 시 현재 원두·원두량·추출 방식에 맞는 실시간 Gemini 레시피 자동 생성
+  // 01·02단계로 초기화/복귀 시 다음 추출 세션에서도 동일 기본 조건의 AI 레시피가 자동 적용되도록 컨텍스트 추적 초기화
   useEffect(() => {
-    if (step !== 4) return;
-    if (!autoAiEnabled || !hasGeminiKey || aiLoading) return;
-    if (isAiActive && !isAiStale) return;
-    if (lastAutoAiContextRef.current === currentContextKey) return;
+    if (step <= 2 && !isAiActive) {
+      lastAutoAiContextRef.current = '';
+    }
+  }, [step, isAiActive]);
 
-    lastAutoAiContextRef.current = currentContextKey;
-    void runGenerateAiRecipe(false);
+  // 접힘 화면 03 장비 선택 단계에서 백그라운드로 미리 AI 레시피를 준비(Prefetch)해 04 진입 시 대기시간 제거
+  useEffect(() => {
+    if (step !== 3 || isUnfolded) return;
+    if (!autoAiEnabled || !hasGeminiKey) return;
+    const timer = window.setTimeout(() => {
+      prefetchRealtimeAiRecipe(buildCurrentAiInput());
+    }, 200);
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, autoAiEnabled, hasGeminiKey, currentContextKey, isAiActive, isAiStale]);
+  }, [step, isUnfolded, autoAiEnabled, hasGeminiKey, fullAutoContextKey]);
+
+  // 04 레시피 카드 노출 시(접힘 04단계 또는 펼침 03·04 화면) 실시간 Gemini 레시피 즉시/디바운스 생성
+  useEffect(() => {
+    if (!isStep4Visible) return;
+    if (!autoAiEnabled || !hasGeminiKey) return;
+    if (isAiActive && !isAiStale && lastAutoAiContextRef.current === fullAutoContextKey) return;
+    if (lastAutoAiContextRef.current === fullAutoContextKey) return;
+
+    // 캐시에 이미 준비된 조합이면 딜레이(0ms) 없이 즉시 반영
+    if (getCachedRealtimeAiRecipe(buildCurrentAiInput())) {
+      lastAutoAiContextRef.current = fullAutoContextKey;
+      void runGenerateAiRecipe(false, false);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      lastAutoAiContextRef.current = fullAutoContextKey;
+      void runGenerateAiRecipe(false, false);
+    }, 150);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isStep4Visible, autoAiEnabled, hasGeminiKey, fullAutoContextKey, isAiActive, isAiStale]);
 
   const tdsNum = parseFloat(s.tdsPercent);
   const eyPercent =
@@ -1304,6 +1368,13 @@ export const BrewTab: React.FC = () => {
                   <div className="font-bold text-[#f5f5f3] truncate">{activeRecipe.title}</div>
                   <div className="text-[11px] text-[#9a9aa6] tabular mt-0.5">
                     1:{fmtNum(activeRecipe.ratio, 1)} · {activeRecipe.tempC}°C · {activeRecipe.aiModel || 'Gemini'}
+                    {lastAiMeta
+                      ? lastAiMeta.fromCache
+                        ? ' · 캐시 즉시'
+                        : lastAiMeta.elapsedMs > 0
+                          ? ` · ${(lastAiMeta.elapsedMs / 1000).toFixed(1)}초`
+                          : ''
+                      : ''}
                   </div>
                 </div>
                 <button

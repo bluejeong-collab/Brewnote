@@ -3,13 +3,16 @@ import type { ParsedBeanInfo } from './beanParser';
 const GEMINI_KEY_STORAGE = 'brewnote_gemini_api_key_v1';
 const GEMINI_MODEL_STORAGE = 'brewnote_gemini_model_v1';
 const AUTO_AI_RECIPE_STORAGE = 'brewnote_auto_ai_recipe_v1';
+const GEMINI_MODELS_CACHE_STORAGE = 'brewnote_gemini_models_cache_v2';
+const MODELS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
 export const FALLBACK_GEMINI_MODELS = [
-  'gemini-4-hydrogen',
   'gemini-3.5-flash-lite',
-  'gemini-4-neon',
-  'gemini-3.8-flash',
+  'gemini-3.1-flash-lite',
   'gemini-3.6-flash',
-  'gemini-3.1-flash-lite'
+  'gemini-4-hydrogen',
+  'gemini-3.8-flash',
+  'gemini-4-neon'
 ];
 
 export function getAutoAiRecipeEnabled(): boolean {
@@ -28,7 +31,54 @@ export function saveAutoAiRecipeEnabled(enabled: boolean): void {
   }
 }
 
-let cachedDiscoveredModels: { keyHash: string; models: string[] } | null = null;
+let cachedDiscoveredModels: { keyHash: string; models: string[]; expiresAt: number } | null = null;
+let inFlightModelDiscovery: Promise<{ models: string[]; authError?: string }> | null = null;
+
+function makeKeyHash(cleanKey: string): string {
+  return cleanKey.slice(0, 8) + ':' + cleanKey.slice(-4);
+}
+
+function readPersistedModelsCache(keyHash: string): string[] | null {
+  if (
+    cachedDiscoveredModels &&
+    cachedDiscoveredModels.keyHash === keyHash &&
+    cachedDiscoveredModels.expiresAt > Date.now() &&
+    cachedDiscoveredModels.models.length > 0
+  ) {
+    return cachedDiscoveredModels.models;
+  }
+  try {
+    const raw = localStorage.getItem(GEMINI_MODELS_CACHE_STORAGE);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { keyHash?: string; models?: unknown; expiresAt?: number };
+    if (
+      parsed?.keyHash === keyHash &&
+      typeof parsed.expiresAt === 'number' &&
+      parsed.expiresAt > Date.now() &&
+      Array.isArray(parsed.models) &&
+      parsed.models.length > 0
+    ) {
+      const models = parsed.models.map((m) => String(m || '')).filter(Boolean);
+      if (models.length > 0) {
+        cachedDiscoveredModels = { keyHash, models, expiresAt: parsed.expiresAt };
+        return models;
+      }
+    }
+  } catch {
+    // Ignore storage parse errors
+  }
+  return null;
+}
+
+function writePersistedModelsCache(keyHash: string, models: string[]): void {
+  const expiresAt = Date.now() + MODELS_CACHE_TTL_MS;
+  cachedDiscoveredModels = { keyHash, models, expiresAt };
+  try {
+    localStorage.setItem(GEMINI_MODELS_CACHE_STORAGE, JSON.stringify({ keyHash, models, expiresAt }));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export function getSavedGeminiApiKey(): string {
   try {
@@ -42,6 +92,7 @@ export function saveGeminiApiKey(key: string): void {
   try {
     const clean = key.trim();
     cachedDiscoveredModels = null;
+    localStorage.removeItem(GEMINI_MODELS_CACHE_STORAGE);
     if (!clean) {
       localStorage.removeItem(GEMINI_KEY_STORAGE);
     } else {
@@ -73,66 +124,134 @@ function scoreGeminiModel(modelId: string): number {
   const id = modelId.toLowerCase();
   if (
     !id.startsWith('gemini-') ||
-    /embedding|imagen|veo|tts|audio|live|aqa|bison|gecko|learnlm|robotics|computer-use|nano|gemma|argon|^gemini-(?:1\.|2\.0|2\.5)/.test(
+    /embedding|imagen|veo|tts|audio|live|aqa|bison|gecko|learnlm|robotics|computer-use|nano|gemma|argon|decision|omni|transcribe|^gemini-(?:1\.|2\.0|2\.5)/.test(
       id
     )
   ) {
     return -1;
   }
+  // 초고속 응답 모델 최우선 배치 (실시간 레시피·라벨 분석 지연 최소화)
+  if (id === 'gemini-3.5-flash-lite') return 530;
+  if (id === 'gemini-3.1-flash-lite') return 515;
+  if (id === 'gemini-3.6-flash') return 505;
+  if (id === 'gemini-4-hydrogen') return 495;
+  if (id === 'gemini-3.8-flash') return 485;
+
   const verMatch = id.match(/^gemini-(\d+(?:\.\d+)?)/);
   const ver = verMatch ? parseFloat(verMatch[1]) : id.includes('latest') ? 3.8 : 1;
   let score = ver * 100;
-  if (id.includes('hydrogen')) score += 65;
-  else if (id === 'gemini-3.5-flash-lite') score += 58;
-  else if (id.includes('flash') && !id.includes('lite')) score += 50;
-  else if (id.includes('neon')) score += 45;
-  else if (id.includes('flash-lite')) score += 38;
-  else if (id.includes('carbon') || id.includes('pro')) score += 25;
-  if (id.includes('exp') || id.includes('preview') || id.includes('thinking')) score -= 8;
+  if (id.includes('flash-lite')) score += 85;
+  else if (id.includes('flash')) score += 60;
+  else if (id.includes('hydrogen')) score += 55;
+  else if (id.includes('neon')) score += 30;
+  else if (id.includes('carbon') || id.includes('pro')) score += 10;
+  if (id.includes('exp') || id.includes('preview') || id.includes('thinking')) score -= 12;
   if (/-\d{3,}$/.test(id)) score -= 5;
   return score;
 }
 
+/**
+ * 모델별 최소 지연(Low-Latency) 추론 설정 반환
+ * - Gemini 3.5/3.1 Flash-Lite, 3.6 Flash, 3 Flash: MINIMAL 지원 (사고 거의 생략, 초고속)
+ * - Gemini 4 계열(기본 HIGH/MEDIUM) 및 3.8 Flash, 3.1 Pro: LOW 지원
+ */
+export function getOptimalThinkingConfig(modelId: string): { thinkingLevel: 'MINIMAL' | 'LOW' } | undefined {
+  const id = modelId.toLowerCase();
+  if (/^gemini-3(?:\.1|\.5)?-flash-lite|^gemini-3\.6-flash|^gemini-3-flash/.test(id)) {
+    return { thinkingLevel: 'MINIMAL' };
+  }
+  if (/^gemini-4-|^gemini-3\.8-flash|^gemini-3(?:\.\d+)?-pro/.test(id)) {
+    return { thinkingLevel: 'LOW' };
+  }
+  return undefined;
+}
+
+/**
+ * 추론(thought: true) 파트를 건너뛰고 실제 본문 텍스트만 안전하게 추출
+ */
+export function extractGeminiResponseText(json: unknown): string {
+  const parts = (json as { candidates?: Array<{ content?: { parts?: Array<{ text?: unknown; thought?: boolean }> } }> })
+    ?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts) || parts.length === 0) return '';
+
+  const nonThoughtTexts = parts
+    .filter((p) => p && !p.thought && typeof p.text === 'string' && p.text.trim().length > 0)
+    .map((p) => String(p.text).trim());
+  if (nonThoughtTexts.length > 0) {
+    return nonThoughtTexts.join('\n').trim();
+  }
+
+  const anyTexts = parts
+    .filter((p) => p && typeof p.text === 'string' && p.text.trim().length > 0)
+    .map((p) => String(p.text).trim());
+  return anyTexts[anyTexts.length - 1] || '';
+}
+
+/**
+ * 사전 /v1beta/models 네트워크 왕복으로 블로킹하지 않고,
+ * 캐시된 모델 목록이 있으면 즉시 반환하고 없으면 백그라운드 갱신만 예약한 뒤 기본 고속 모델 목록을 즉시 반환
+ */
+export function getFastCachedOrFallbackModels(cleanKey: string): string[] {
+  const keyHash = makeKeyHash(cleanKey);
+  const cached = readPersistedModelsCache(keyHash);
+  if (cached && cached.length > 0) {
+    return cached;
+  }
+  void discoverCandidateModels(cleanKey);
+  return FALLBACK_GEMINI_MODELS;
+}
+
 export async function discoverCandidateModels(cleanKey: string): Promise<{ models: string[]; authError?: string }> {
-  const keyHash = cleanKey.slice(0, 8) + ':' + cleanKey.slice(-4);
-  if (cachedDiscoveredModels && cachedDiscoveredModels.keyHash === keyHash && cachedDiscoveredModels.models.length > 0) {
-    return { models: cachedDiscoveredModels.models };
+  const keyHash = makeKeyHash(cleanKey);
+  const cached = readPersistedModelsCache(keyHash);
+  if (cached && cached.length > 0) {
+    return { models: cached };
   }
 
-  try {
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(cleanKey)}`,
-      { signal: AbortSignal.timeout(10000) }
-    );
-    if (!resp.ok) {
-      const errJson = await resp.json().catch(() => null);
-      const msg = errJson?.error?.message || `HTTP ${resp.status}`;
-      if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
-        return { models: [], authError: msg };
+  if (inFlightModelDiscovery) {
+    return inFlightModelDiscovery;
+  }
+
+  inFlightModelDiscovery = (async () => {
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(cleanKey)}`,
+        { signal: AbortSignal.timeout(8000) }
+      );
+      if (!resp.ok) {
+        const errJson = await resp.json().catch(() => null);
+        const msg = errJson?.error?.message || `HTTP ${resp.status}`;
+        if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
+          return { models: [], authError: msg };
+        }
+        return { models: FALLBACK_GEMINI_MODELS };
       }
+      const json = await resp.json();
+      const list: Array<{ name?: string; supportedGenerationMethods?: string[] }> = Array.isArray(json?.models)
+        ? json.models
+        : [];
+
+      const ranked = list
+        .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+        .map((m) => String(m.name || '').replace(/^models\//, ''))
+        .map((id) => ({ id, score: scoreGeminiModel(id) }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .map((x) => x.id);
+
+      const merged = Array.from(new Set([...FALLBACK_GEMINI_MODELS.slice(0, 2), ...ranked, ...FALLBACK_GEMINI_MODELS]));
+      if (ranked.length > 0) {
+        writePersistedModelsCache(keyHash, merged);
+      }
+      return { models: merged };
+    } catch {
       return { models: FALLBACK_GEMINI_MODELS };
+    } finally {
+      inFlightModelDiscovery = null;
     }
-    const json = await resp.json();
-    const list: Array<{ name?: string; supportedGenerationMethods?: string[] }> = Array.isArray(json?.models)
-      ? json.models
-      : [];
+  })();
 
-    const ranked = list
-      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
-      .map((m) => String(m.name || '').replace(/^models\//, ''))
-      .map((id) => ({ id, score: scoreGeminiModel(id) }))
-      .filter((x) => x.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .map((x) => x.id);
-
-    const merged = Array.from(new Set([...ranked, ...FALLBACK_GEMINI_MODELS]));
-    if (ranked.length > 0) {
-      cachedDiscoveredModels = { keyHash, models: merged };
-    }
-    return { models: merged };
-  } catch {
-    return { models: FALLBACK_GEMINI_MODELS };
-  }
+  return inFlightModelDiscovery;
 }
 
 async function compressImageToBase64(file: File, maxDim = 1400, quality = 0.85): Promise<{ mimeType: string; data: string }> {
@@ -364,16 +483,40 @@ export async function analyzeBeanImagesWithGemini(
   let lastError = 'Gemini API 호출에 실패했습니다.';
 
   for (const model of models.slice(0, 8)) {
+    const thinkingConfig = getOptimalThinkingConfig(model);
+    const bodyWithThinking = thinkingConfig
+      ? {
+          ...requestBody,
+          generationConfig: {
+            ...requestBody.generationConfig,
+            maxOutputTokens: 2048,
+            thinkingConfig
+          }
+        }
+      : requestBody;
+
     try {
-      const resp = await fetch(
+      let resp = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(requestBody),
-          signal: AbortSignal.timeout(30000)
+          body: JSON.stringify(bodyWithThinking),
+          signal: AbortSignal.timeout(25000)
         }
       );
+
+      if (resp.status === 400 && thinkingConfig) {
+        resp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(requestBody),
+            signal: AbortSignal.timeout(25000)
+          }
+        );
+      }
 
       if (!resp.ok) {
         const errJson = await resp.json().catch(() => null);
@@ -386,7 +529,7 @@ export async function analyzeBeanImagesWithGemini(
       }
 
       const json = await resp.json();
-      const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const rawText = extractGeminiResponseText(json);
       if (!rawText) {
         lastError = 'AI가 이미지에서 원두 정보를 추출하지 못했습니다.';
         continue;
