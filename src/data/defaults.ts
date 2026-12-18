@@ -324,7 +324,7 @@ export function createDefaultState(): AppState {
     "acidity": 3,
     "sweetness": 3,
     "body": 3,
-    "bitterness": 2,
+    "bitterness": 3,
     "aftertaste": 3
   },
   "flavors": [],

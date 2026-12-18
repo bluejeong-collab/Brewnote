@@ -4,6 +4,7 @@ import { DRIPPERS, POUR_METHODS } from '../data/equipment';
 import { computeRecommendedTempC, getRecipeGrindSpec } from './brewCalc';
 
 const DEFAULTS_MIGRATION_V2_KEY = 'brewnote_defaults_20261218_v3';
+const DEFAULTS_MIGRATION_V4_KEY = 'brewnote_defaults_20261218_v4';
 const CHRISTMAS_SEASON_INIT_KEY = 'brewnote_liquid_glass_fold8_init_v1';
 
 export function mergeAndMigrateState(parsed: Partial<AppState> | null | undefined): AppState {
@@ -250,6 +251,46 @@ export function mergeAndMigrateState(parsed: Partial<AppState> | null | undefine
       }
 
       localStorage.setItem(DEFAULTS_MIGRATION_V2_KEY, '1');
+      saveState(merged);
+    }
+
+    // 기본 선택 모드를 에스프레소가 아닌 브루잉(핸드드립)으로 강제 보정 + 쓴맛 평가 기본값 3점 통일
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(DEFAULTS_MIGRATION_V4_KEY) !== '1') {
+      const isCamp = merged.campingMode;
+      merged.session.mode = 'drip';
+      merged.session.dripperId = isCamp ? 'kalita155' : 'kalita185';
+      merged.session.pourMethod = 'kettle';
+      merged.session.grinderId = isCamp ? 'g_kultra' : 'g_064s';
+      merged.session.liveAiRecipe = null;
+      merged.session.appliedDialIn = null;
+      merged.session.rating = 3;
+      merged.session.sensory = {
+        acidity: 3,
+        sweetness: 3,
+        body: 3,
+        bitterness: 3,
+        aftertaste: 3
+      };
+
+      const dripRec =
+        merged.recipes.find(
+          (r) => r.category === 'drip' && r.brewer === merged.session.dripperId && r.pourMethod !== 'simpledrip'
+        ) || merged.recipes.find((r) => r.category === 'drip');
+      const curG = merged.grinders.find((g) => g.id === merged.session.grinderId) || merged.grinders[0];
+      const beanForDrip = merged.beans.find((b) => b.id === merged.session.beanId) || merged.beans[0];
+      if (dripRec) {
+        merged.session.recipeId = dripRec.id;
+        merged.session.ratio = dripRec.ratio;
+        merged.session.doseG = 18;
+        merged.session.actualYieldG = +(18 * dripRec.ratio).toFixed(1);
+        merged.session.tempC = computeRecommendedTempC(beanForDrip, 'drip', dripRec, null).tempC;
+        if (curG) {
+          merged.session.grinderValue = getRecipeGrindSpec(curG, dripRec, null, beanForDrip, 18).start;
+          if (curG.rpm) merged.session.grinderRpm = curG.rpm;
+        }
+      }
+
+      localStorage.setItem(DEFAULTS_MIGRATION_V4_KEY, '1');
       saveState(merged);
     }
   } catch {

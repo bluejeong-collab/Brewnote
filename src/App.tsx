@@ -9,6 +9,7 @@ import { LogsTab } from './components/LogsTab';
 import { SettingsTab } from './components/SettingsTab';
 import { Modals } from './components/Modals';
 import { computeCustomAccentTokens } from './utils/color';
+import { loadSavedCustomFontOnBoot } from './utils/customFont';
 import { applyDevicePairingCode, extractPairingCodeFromInput } from './utils/gistSync';
 
 const FONT_ROOT_PX: Record<'normal' | 'large' | 'xlarge', string> = {
@@ -79,7 +80,12 @@ const AppShell: React.FC = () => {
 
   const fontFamilyMode = state.fontFamily || 'default';
   useEffect(() => {
+    void loadSavedCustomFontOnBoot();
+  }, []);
+
+  useEffect(() => {
     document.documentElement.dataset.font = fontFamilyMode;
+    document.body.dataset.font = fontFamilyMode;
   }, [fontFamilyMode]);
 
   useEffect(() => {

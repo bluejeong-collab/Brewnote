@@ -4,6 +4,11 @@ import { useBrew } from '../context/BrewContext';
 import { ACCENT_PRESETS } from '../data/defaults';
 import { computeCustomAccentTokens, normalizeHex } from '../utils/color';
 import {
+  clearSavedCustomFont,
+  getSavedCustomFontName,
+  saveAndApplyCustomFontFile
+} from '../utils/customFont';
+import {
   FALLBACK_GEMINI_MODELS,
   getSavedGeminiApiKey,
   getSavedGeminiModel,
@@ -130,6 +135,9 @@ export const SettingsTab: React.FC = () => {
   const [testingKey, setTestingKey] = useState(false);
   const [keyTestMsg, setKeyTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const customFontInputRef = useRef<HTMLInputElement | null>(null);
+  const [customFontName, setCustomFontName] = useState<string>(() => getSavedCustomFontName());
+  const [loadingCustomFont, setLoadingCustomFont] = useState<boolean>(false);
 
   // GitHub Gist Cloud Sync local form states
   const [gistTokenInput, setGistTokenInput] = useState(() => getGistSyncConfig().token);
@@ -985,7 +993,11 @@ export const SettingsTab: React.FC = () => {
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-xs font-semibold text-[var(--bn-muted)]">글자 폰트</span>
             <span className="text-[11px] text-[#8e8e98]">
-              {(state.fontFamily || 'default') === 'system' ? '기기 시스템 글꼴 사용 중' : '앱 기본 글꼴 사용 중'}
+              {(state.fontFamily || 'default') === 'system'
+                ? customFontName
+                  ? `내 폰트(${customFontName}) 적용 중`
+                  : '핸드폰 시스템 글꼴 사용 중'
+                : '앱 기본 글꼴(Pretendard) 사용 중'}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -1005,6 +1017,60 @@ export const SettingsTab: React.FC = () => {
               );
             })}
           </div>
+
+          {(state.fontFamily || 'default') === 'system' && (
+            <div className="pt-2 border-t space-y-2 text-xs" style={{ borderColor: 'var(--bn-border)' }}>
+              <div className="text-[11px] text-[var(--bn-muted)] leading-relaxed">
+                삼성 인터넷·iOS에서는 휴대폰 설정 글꼴이 바로 반영됩니다. 갤럭시 <strong>Chrome</strong>은 브라우저 보안 정책상 삼성 시스템 글꼴 접근을 차단하므로, 크롬에서 원하는 폰트를 쓰시려면 아래에서 폰트 파일(<code>.ttf</code> / <code>.otf</code> / <code>.woff2</code>)을 직접 불러오세요.
+              </div>
+              <input
+                ref={customFontInputRef}
+                type="file"
+                accept=".ttf,.otf,.woff,.woff2,font/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  setLoadingCustomFont(true);
+                  try {
+                    const savedName = await saveAndApplyCustomFontFile(file);
+                    setCustomFontName(savedName);
+                    setFontFamily('system');
+                    showToast(`✓ 내 폰트 "${savedName}" 적용 완료`);
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : '폰트 파일을 불러오지 못했습니다');
+                  } finally {
+                    setLoadingCustomFont(false);
+                  }
+                }}
+              />
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  disabled={loadingCustomFont}
+                  onClick={() => customFontInputRef.current?.click()}
+                  className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold"
+                >
+                  <IconUpload size={13} />
+                  <span>{loadingCustomFont ? '적용 중...' : customFontName ? '다른 폰트 파일 변경' : '내 폰트 파일(.ttf/.otf) 적용'}</span>
+                </button>
+                {customFontName && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await clearSavedCustomFont();
+                      setCustomFontName('');
+                      showToast('등록된 폰트 파일을 해제하고 기기 시스템 기본 글꼴로 전환했습니다');
+                    }}
+                    className="bn-pill px-2.5 py-1.5 text-xs"
+                  >
+                    등록 폰트 해제 ({customFontName})
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </section>
 

@@ -1651,7 +1651,7 @@ const EditLogModal: React.FC<{ logId: string }> = ({ logId }) => {
   const [rating, setRating] = useState<number>(log?.rating ?? 4);
   const [tasteFeedback, setTasteFeedback] = useState<string>(log?.tasteFeedback || 'balanced');
   const [sensory, setSensory] = useState<SensoryProfile>(
-    log?.sensory ? { ...log.sensory } : { acidity: 3, sweetness: 3, body: 3, bitterness: 2, aftertaste: 3 }
+    log?.sensory ? { ...log.sensory } : { acidity: 3, sweetness: 3, body: 3, bitterness: 3, aftertaste: 3 }
   );
   const [flavors, setFlavors] = useState<string[]>(log?.flavors ? [...log.flavors] : []);
   const [notes, setNotes] = useState<string>(log?.notes || '');
