@@ -109,7 +109,7 @@ export const Header: React.FC = () => {
             </span>
           </button>
 
-          <nav className="bn-top-nav items-center gap-1">
+          <nav className="bn-top-nav items-center gap-0.5 lg:gap-1">
             {NAV_TABS.map((t) => {
               const active = state.tab === t.id;
               return (
@@ -117,7 +117,7 @@ export const Header: React.FC = () => {
                   key={t.id}
                   type="button"
                   onClick={() => setTab(t.id)}
-                  className="px-3.5 py-1.5 text-sm rounded-full font-semibold transition cursor-pointer"
+                  className="px-2.5 lg:px-3.5 py-1.5 text-[13px] lg:text-sm rounded-full font-semibold whitespace-nowrap transition cursor-pointer"
                   style={{
                     color: active ? 'var(--bn-dock-active-fg)' : 'var(--bn-muted)',
                     background: active ? 'var(--bn-dock-active-bg)' : 'transparent',

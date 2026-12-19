@@ -10,6 +10,7 @@ import { SettingsTab } from './components/SettingsTab';
 import { Modals } from './components/Modals';
 import { computeCustomAccentTokens } from './utils/color';
 import { loadSavedCustomFontOnBoot } from './utils/customFont';
+import { useFoldViewport } from './utils/foldViewport';
 import { applyDevicePairingCode, extractPairingCodeFromInput } from './utils/gistSync';
 
 const FONT_ROOT_PX: Record<'normal' | 'large' | 'xlarge', string> = {
@@ -31,6 +32,7 @@ const SNOW_FLAKES = [
 
 const AppShell: React.FC = () => {
   const { state, toast, setModal, showToast, refreshGistConfig, syncWithGist } = useBrew();
+  const { isHandheld, isDesktopSimActive, effectiveSimMode } = useFoldViewport(state.simMode);
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     typeof window !== 'undefined' && window.matchMedia
       ? window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -146,7 +148,7 @@ const AppShell: React.FC = () => {
 
   const shellClasses = [
     'bn-shell',
-    state.simMode === 'folded' ? 'sim-folded' : state.simMode === 'unfolded' ? 'sim-unfolded' : ''
+    effectiveSimMode === 'folded' ? 'sim-folded' : effectiveSimMode === 'unfolded' ? 'sim-unfolded' : ''
   ]
     .filter(Boolean)
     .join(' ');
@@ -155,6 +157,7 @@ const AppShell: React.FC = () => {
     <div
       id="app-shell"
       className={shellClasses}
+      data-handheld={isHandheld ? 'true' : 'false'}
       data-accent={state.accent}
       data-font={fontFamilyMode}
       data-theme={resolvedTheme}
@@ -163,7 +166,7 @@ const AppShell: React.FC = () => {
       data-aurora={isAuroraOn ? 'true' : 'false'}
       style={customStyle}
     >
-      <FoldPreviewBar />
+      {isDesktopSimActive && <FoldPreviewBar />}
       <div className="bn-hinge-guide" aria-hidden="true" />
 
       <div className="bn-viewport flex flex-col">

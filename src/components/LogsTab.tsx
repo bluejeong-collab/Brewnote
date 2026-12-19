@@ -68,7 +68,7 @@ export const LogsTab: React.FC = () => {
           아직 저장된 추출 기록이 없습니다. 브루잉 후 맛 피드백을 남겨보세요.
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 gap-3 bn-grid-2 items-start">
           {logs.map((log) => (
             <div key={log.id} className="bn-card p-4 sm:p-5 space-y-3">
               <div className="flex items-start justify-between gap-2">

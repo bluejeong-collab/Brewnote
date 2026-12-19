@@ -28,7 +28,8 @@ import {
   saveGeminiApiKey
 } from '../utils/geminiVision';
 import { markLocalStateUpdated } from '../utils/gistSync';
-import type { BrewStep, SimMode } from '../types';
+import { useFoldViewport } from '../utils/foldViewport';
+import type { BrewStep } from '../types';
 import {
   IconArrowUpDown,
   IconClipboard,
@@ -80,24 +81,6 @@ function compactBeanName(name?: string): string {
   if (!name) return '미선택';
   const clean = name.replace(/\s*(워시드|내추럴|허니|애너로빅|블렌드)$/g, '').trim();
   return clean.length > 9 ? `${clean.slice(0, 8)}…` : clean || name;
-}
-
-function useIsUnfolded(simMode: SimMode): boolean {
-  const [viewportWide, setViewportWide] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 680 : true
-  );
-
-  useEffect(() => {
-    const mq = window.matchMedia('(min-width: 680px)');
-    const onChange = () => setViewportWide(mq.matches);
-    onChange();
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
-
-  if (simMode === 'folded') return false;
-  if (simMode === 'unfolded') return true;
-  return viewportWide;
 }
 
 const StepNumBadge: React.FC<{ num: string }> = ({ num }) => (
@@ -189,7 +172,7 @@ export const BrewTab: React.FC = () => {
     setKeyVersion((v) => v + 1);
   }, [skillSyncRevision]);
 
-  const isUnfolded = useIsUnfolded(state.simMode);
+  const { isUnfoldedLayout: isUnfolded } = useFoldViewport(state.simMode);
   const step: BrewStep = state.brewStep || 1;
   const spread: 1 | 2 | 3 = step <= 2 ? 1 : step <= 4 ? 2 : 3;
 

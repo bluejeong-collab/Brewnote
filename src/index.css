@@ -537,17 +537,17 @@ body {
   background: rgba(15, 23, 42, 0.32);
 }
 
-@media (min-width: 500px) {
-  .bn-shell[data-theme="light"].sim-folded {
+@media (min-width: 1060px) {
+  .bn-shell:not([data-handheld="true"])[data-theme="light"].sim-folded {
     background: radial-gradient(ellipse 65% 55% at 50% 45%, #dde3ee 0%, #c8d0df 100%);
   }
-  .bn-shell[data-theme="light"].sim-folded .bn-viewport {
+  .bn-shell:not([data-handheld="true"])[data-theme="light"].sim-folded .bn-viewport {
     border-color: rgba(15, 23, 42, 0.14);
     box-shadow:
       0 28px 80px rgba(15, 23, 42, 0.22),
       inset 0 1px 0 rgba(255, 255, 255, 0.9);
   }
-  .bn-shell[data-theme="light"].sim-unfolded {
+  .bn-shell:not([data-handheld="true"])[data-theme="light"].sim-unfolded {
     background: radial-gradient(ellipse 70% 55% at 50% 45%, #dde3ee 0%, #c8d0df 100%);
   }
 }
@@ -963,12 +963,13 @@ input[type="range"].bn-range::-webkit-slider-thumb {
   background-attachment: local;
 }
 
-@media (min-width: 500px) {
-  .bn-shell.sim-folded {
+/* Desktop-Only Galaxy Z Fold Simulator Frames (Never Active on Real Mobile / Foldable Hardware) */
+@media (min-width: 1060px) {
+  .bn-shell:not([data-handheld="true"]).sim-folded {
     background: radial-gradient(ellipse 60% 50% at 50% 45%, #111520 0%, #040508 100%);
     padding: 14px 0;
   }
-  .bn-shell.sim-folded .bn-viewport {
+  .bn-shell:not([data-handheld="true"]).sim-folded .bn-viewport {
     max-width: 396px;
     height: calc(100vh - 68px);
     min-height: 620px;
@@ -982,38 +983,38 @@ input[type="range"].bn-range::-webkit-slider-thumb {
       0 28px 90px rgba(0, 0, 0, 0.78),
       inset 0 1px 0 rgba(255, 255, 255, 0.24);
   }
-  .bn-shell.sim-folded .bn-viewport::-webkit-scrollbar {
+  .bn-shell:not([data-handheld="true"]).sim-folded .bn-viewport::-webkit-scrollbar {
     display: none;
     width: 0;
     height: 0;
   }
-  .bn-shell.sim-folded .bn-viewport > header {
+  .bn-shell:not([data-handheld="true"]).sim-folded .bn-viewport > header {
     width: 100%;
     border-top-left-radius: 29px;
     border-top-right-radius: 29px;
   }
+
+  .bn-shell:not([data-handheld="true"]).sim-unfolded {
+    background: radial-gradient(ellipse 70% 55% at 50% 45%, #111520 0%, #040508 100%);
+    padding: 14px 0;
+  }
+  .bn-shell:not([data-handheld="true"]).sim-unfolded .bn-viewport {
+    max-width: 820px;
+    min-height: calc(100vh - 68px);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 26px;
+    overflow-x: clip;
+    box-shadow:
+      0 28px 90px rgba(0, 0, 0, 0.75),
+      inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  }
+  .bn-shell:not([data-handheld="true"]).sim-unfolded .bn-viewport > header {
+    border-top-left-radius: 25px;
+    border-top-right-radius: 25px;
+  }
 }
 
-.bn-shell.sim-unfolded {
-  background: radial-gradient(ellipse 70% 55% at 50% 45%, #111520 0%, #040508 100%);
-  padding: 14px 0;
-}
-.bn-shell.sim-unfolded .bn-viewport {
-  max-width: 820px;
-  min-height: calc(100vh - 68px);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 26px;
-  overflow-x: clip;
-  box-shadow:
-    0 28px 90px rgba(0, 0, 0, 0.75),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
-}
-.bn-shell.sim-unfolded .bn-viewport > header {
-  border-top-left-radius: 25px;
-  border-top-right-radius: 25px;
-}
-
-/* Slim 6px Left/Right Gutter on Mobile & Folded so Rounded Glass Cards Pop Without Wasting Screen Width */
+/* Slim 6px Left/Right Gutter on Mobile & Folded Cover Screen so Rounded Glass Cards Pop Without Wasting Width */
 .bn-main-container {
   padding: 8px 6px 14px;
 }
@@ -1024,18 +1025,11 @@ input[type="range"].bn-range::-webkit-slider-thumb {
   margin-top: 10px !important;
 }
 
-@media (max-width: 679px) {
+@media (max-width: 559px) {
   .bn-card:not(.bn-modal-card) {
     padding-left: 12px !important;
     padding-right: 12px !important;
   }
-}
-.bn-shell.sim-folded .bn-main-container {
-  padding: 8px 6px 12px !important;
-}
-.bn-shell.sim-folded .bn-card:not(.bn-modal-card) {
-  padding-left: 12px !important;
-  padding-right: 12px !important;
 }
 
 .bn-top-nav {
@@ -1047,7 +1041,7 @@ input[type="range"].bn-range::-webkit-slider-thumb {
 .bn-step-spread {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  gap: 14px;
   width: 100%;
   max-width: 100%;
 }
@@ -1062,9 +1056,10 @@ input[type="range"].bn-range::-webkit-slider-thumb {
   gap: 8px;
 }
 
-@media (min-width: 680px) {
+/* Real Unfolded Galaxy Z Fold Inner Screen (580px~884px CSS px) & Tablet/Desktop Unfolded Layout */
+@media (min-width: 560px) {
   .bn-shell:not(.sim-folded) .bn-main-container {
-    padding: 14px 16px 36px;
+    padding: 12px 12px 32px;
   }
   .bn-shell:not(.sim-folded) .bn-main-container > .space-y-5 > * + *,
   .bn-shell:not(.sim-folded) .bn-main-container > .space-y-4 > * + *,
@@ -1075,20 +1070,37 @@ input[type="range"].bn-range::-webkit-slider-thumb {
   .bn-shell:not(.sim-folded) .bn-card:not(.bn-modal-card) {
     border-radius: 22px;
   }
-  .bn-shell:not(.sim-folded) .bn-top-nav {
-    display: flex;
-  }
-  .bn-shell:not(.sim-folded) .bn-bottom-nav {
-    display: none;
-  }
   .bn-shell:not(.sim-folded) .bn-step-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
   }
   .bn-shell:not(.sim-folded) .bn-step-spread {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 18px;
+    gap: 14px;
     align-items: start;
+  }
+  .bn-shell:not(.sim-folded) .bn-grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bn-shell:not(.sim-folded) .bn-bottom-nav {
+    max-width: 480px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
+
+@media (min-width: 700px) {
+  .bn-shell:not(.sim-folded) .bn-main-container {
+    padding: 14px 16px 36px;
+  }
+  .bn-shell:not(.sim-folded) .bn-step-spread {
+    gap: 18px;
+  }
+  .bn-shell:not(.sim-folded) .bn-top-nav {
+    display: flex;
+  }
+  .bn-shell:not(.sim-folded) .bn-bottom-nav {
+    display: none;
   }
   .bn-shell:not(.sim-folded) .bn-main-pad {
     padding-bottom: 36px;
@@ -1101,72 +1113,84 @@ input[type="range"].bn-range::-webkit-slider-thumb {
   }
 }
 
-.bn-shell.sim-folded .bn-top-nav {
-  display: none !important;
-}
-.bn-shell.sim-folded .bn-bottom-nav {
-  display: flex !important;
-  position: sticky;
-  bottom: 8px;
-}
-.bn-shell.sim-folded .bn-step-spread {
-  grid-template-columns: minmax(0, 1fr) !important;
-  gap: 10px !important;
-}
-.bn-shell.sim-folded .bn-main-pad {
-  padding-bottom: 12px;
-}
-.bn-shell.sim-folded .bn-grid-2,
-.bn-shell.sim-folded .sm\:grid-cols-2,
-.bn-shell.sim-folded .md\:grid-cols-2 {
-  grid-template-columns: minmax(0, 1fr) !important;
-}
-.bn-shell.sim-folded .grid-cols-2.sm\:grid-cols-3,
-.bn-shell.sim-folded .grid-cols-2.sm\:grid-cols-4 {
-  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-}
-.bn-shell.sim-folded .grid-cols-1.sm\:grid-cols-3 {
-  grid-template-columns: minmax(0, 1fr) !important;
-}
-.bn-shell.sim-folded .bn-step-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-}
-.bn-shell.sim-unfolded .bn-step-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-}
-.bn-shell.sim-folded main,
-.bn-shell.sim-folded section,
-.bn-shell.sim-folded .bn-step-spread > * {
-  min-width: 0;
-  max-width: 100%;
+@media (min-width: 1060px) {
+  .bn-shell:not([data-handheld="true"]).sim-folded .bn-main-container {
+    padding: 8px 6px 12px !important;
+  }
+  .bn-shell:not([data-handheld="true"]).sim-folded .bn-card:not(.bn-modal-card) {
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+  }
+  .bn-shell:not([data-handheld="true"]).sim-folded .bn-top-nav {
+    display: none !important;
+  }
+  .bn-shell:not([data-handheld="true"]).sim-folded .bn-bottom-nav {
+    display: flex !important;
+    position: sticky;
+    bottom: 8px;
+    max-width: none;
+  }
+  .bn-shell:not([data-handheld="true"]).sim-folded .bn-step-spread {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 10px !important;
+  }
+  .bn-shell:not([data-handheld="true"]).sim-folded .bn-main-pad {
+    padding-bottom: 12px;
+  }
+  .bn-shell:not([data-handheld="true"]).sim-folded .bn-grid-2,
+  .bn-shell:not([data-handheld="true"]).sim-folded .sm\:grid-cols-2,
+  .bn-shell:not([data-handheld="true"]).sim-folded .md\:grid-cols-2 {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .bn-shell:not([data-handheld="true"]).sim-folded .grid-cols-2.sm\:grid-cols-3,
+  .bn-shell:not([data-handheld="true"]).sim-folded .grid-cols-2.sm\:grid-cols-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .bn-shell:not([data-handheld="true"]).sim-folded .grid-cols-1.sm\:grid-cols-3 {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .bn-shell:not([data-handheld="true"]).sim-folded .bn-step-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .bn-shell:not([data-handheld="true"]).sim-unfolded .bn-step-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+  .bn-shell:not([data-handheld="true"]).sim-folded main,
+  .bn-shell:not([data-handheld="true"]).sim-folded section,
+  .bn-shell:not([data-handheld="true"]).sim-folded .bn-step-spread > * {
+    min-width: 0;
+    max-width: 100%;
+  }
 }
 
 .bn-hinge-guide {
   display: none;
 }
-.bn-shell.sim-unfolded .bn-hinge-guide {
-  display: block;
-  position: fixed;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 1px;
-  background: linear-gradient(
-    to bottom,
-    transparent,
-    rgba(255, 255, 255, 0.08) 20%,
-    rgba(255, 255, 255, 0.08) 80%,
-    transparent
-  );
-  pointer-events: none;
-  z-index: 5;
+@media (min-width: 1060px) {
+  .bn-shell:not([data-handheld="true"]).sim-unfolded .bn-hinge-guide {
+    display: block;
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1px;
+    background: linear-gradient(
+      to bottom,
+      transparent,
+      rgba(255, 255, 255, 0.08) 20%,
+      rgba(255, 255, 255, 0.08) 80%,
+      transparent
+    );
+    pointer-events: none;
+    z-index: 5;
+  }
 }
 
 .bn-fold-preview-bar {
   display: none;
 }
 @media (min-width: 1060px) {
-  .bn-fold-preview-bar {
+  .bn-shell:not([data-handheld="true"]) .bn-fold-preview-bar {
     display: flex;
   }
 }
