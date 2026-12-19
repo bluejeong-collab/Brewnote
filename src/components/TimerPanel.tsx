@@ -107,6 +107,50 @@ export const TimerPanel: React.FC = () => {
     ? activeStep.label.replace(/^\d+차\s*/, '').split(/[(&]/)[0].trim() || activeStep.label.split(' ')[0]
     : '';
 
+  const nextDripStepIdx =
+    isDrip && sched && activeStepIdx >= 0 && activeStepIdx + 1 < sched.steps.length ? activeStepIdx + 1 : -1;
+  const nextDripStep = nextDripStepIdx >= 0 && sched ? sched.steps[nextDripStepIdx] : null;
+  const shortNextStepName = nextDripStep
+    ? nextDripStep.label.replace(/^\d+차\s*/, '').split(/[(&]/)[0].trim() || nextDripStep.label
+    : '';
+  const curDripStepRemainingSec =
+    isDrip && activeStep
+      ? isDripAllFinished
+        ? 0
+        : hasStarted
+          ? Math.max(0, activeStep.endSec - s.elapsedSec)
+          : Math.max(0, activeStep.endSec - activeStep.startSec)
+      : 0;
+  const isDripNextSoon = Boolean(
+    isDrip && s.timerRunning && !isDripAllFinished && curDripStepRemainingSec > 0 && curDripStepRemainingSec <= 5
+  );
+
+  const nextEspPhaseIdx =
+    !isDrip && activeEspPhaseIdx >= 0 && activeEspPhaseIdx + 1 < espPhases.length ? activeEspPhaseIdx + 1 : -1;
+  const nextEspPhase = nextEspPhaseIdx >= 0 ? espPhases[nextEspPhaseIdx] : null;
+  const curEspPhaseRemainingSec =
+    !isDrip && activeEspPhase
+      ? isEspAllFinished
+        ? 0
+        : hasStarted
+          ? Math.max(0, activeEspPhase.endSec - s.elapsedSec)
+          : Math.max(0, activeEspPhase.endSec - activeEspPhase.startSec)
+      : !isDrip
+        ? isEspAllFinished
+          ? 0
+          : Math.max(0, targetSec - s.elapsedSec)
+        : 0;
+  const isEspNextSoon = Boolean(
+    !isDrip && s.timerRunning && !isEspAllFinished && curEspPhaseRemainingSec > 0 && curEspPhaseRemainingSec <= 4
+  );
+
+  const fmtStepStartClock = (sec: number, compact: boolean) => {
+    const clean = Math.max(0, Math.floor(sec));
+    const m = Math.floor(clean / 60);
+    const r = clean % 60;
+    return compact ? `${m}:${String(r).padStart(2, '0')}` : fmtTime(clean);
+  };
+
   const handleStartOrPause = () => {
     if (!s.timerRunning) {
       setPourStepsExpanded(false);
@@ -284,6 +328,180 @@ export const TimerPanel: React.FC = () => {
             </div>
           </div>
 
+          {/* 1.5. Current Step Remaining Time & Next Step Start Clock Split HUD */}
+          {isDrip && sched && activeStep && !isDripAllFinished && (
+            <div
+              className="grid grid-cols-2 pt-2.5 border-t tabular"
+              style={{ borderColor: 'var(--bn-border)' }}
+            >
+              <div className="pr-2.5 min-w-0">
+                <div className="text-[11px] font-bold text-[var(--bn-muted)] truncate">
+                  {hasStarted ? `현재 S${activeStepIdx + 1} 남은 시간` : `S1 진행 시간`}
+                </div>
+                <div className="flex items-baseline gap-1.5 mt-0.5 flex-wrap">
+                  <span
+                    className={`text-[21px] font-extrabold leading-none ${isDripNextSoon ? 'animate-pulse' : ''}`}
+                    style={{
+                      color: isDripNextSoon ? 'var(--bn-warn)' : 'var(--bn-gold, var(--bn-accent))'
+                    }}
+                  >
+                    {fmtTime(curDripStepRemainingSec)}
+                  </span>
+                  <span
+                    className="text-[11.5px] font-bold whitespace-nowrap"
+                    style={{ color: isDripNextSoon ? 'var(--bn-warn)' : 'var(--bn-muted)' }}
+                  >
+                    {hasStarted ? `${curDripStepRemainingSec}초 남음` : `${curDripStepRemainingSec}초 구간`}
+                  </span>
+                </div>
+                <div className="text-[10.5px] text-[var(--bn-muted)] mt-0.5 truncate">
+                  현재 {fmtTime(activeStep.startSec)} ~ {fmtTime(activeStep.endSec)}
+                </div>
+              </div>
+
+              <div
+                className="pl-2.5 border-l min-w-0"
+                style={{ borderColor: 'var(--bn-border)' }}
+              >
+                {nextDripStep ? (
+                  <>
+                    <div
+                      className="text-[11px] font-bold truncate"
+                      style={{ color: isDripNextSoon ? 'var(--bn-warn)' : 'var(--bn-ink)' }}
+                    >
+                      {isDripNextSoon
+                        ? ` 곧 S${nextDripStepIdx + 1} 푸어 시작`
+                        : `다음 S${nextDripStepIdx + 1} 시작 시각`}
+                    </div>
+                    <div className="flex items-baseline gap-1.5 mt-0.5 flex-wrap">
+                      <span className="text-[21px] font-extrabold leading-none text-[#ffffff]">
+                        {fmtTime(nextDripStep.startSec)}
+                      </span>
+                      <span
+                        className="text-[12.5px] font-extrabold whitespace-nowrap"
+                        style={{ color: 'var(--bn-gold, var(--bn-accent))' }}
+                      >
+                        {nextDripStep.pourG > 0 ? `+${nextDripStep.pourG}g` : '배수 대기'}
+                      </span>
+                    </div>
+                    <div className="text-[10.5px] text-[var(--bn-muted)] mt-0.5 truncate">
+                      {shortNextStepName}
+                      {nextDripStep.pourG > 0 ? ` · 누적 ${nextDripStep.cumWater}g` : ''}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-[11px] font-bold text-[var(--bn-muted)] truncate">
+                      마지막 단계 · 완료 시각
+                    </div>
+                    <div className="flex items-baseline gap-1.5 mt-0.5 flex-wrap">
+                      <span
+                        className="text-[21px] font-extrabold leading-none"
+                        style={{ color: 'var(--bn-sage)' }}
+                      >
+                        {fmtTime(sched.totalSec)}
+                      </span>
+                      <span className="text-[11.5px] font-bold text-[var(--bn-muted)] whitespace-nowrap">
+                        추출 종료
+                      </span>
+                    </div>
+                    <div className="text-[10.5px] text-[var(--bn-muted)] mt-0.5 truncate">
+                      추가 푸어 없음 · 물 빠짐 대기
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {!isDrip && !isEspAllFinished && (
+            <div
+              className="grid grid-cols-2 pt-2.5 border-t tabular"
+              style={{ borderColor: 'var(--bn-border)' }}
+            >
+              <div className="pr-2.5 min-w-0">
+                <div className="text-[11px] font-bold text-[var(--bn-muted)] truncate">
+                  {activeEspPhase
+                    ? hasStarted
+                      ? `현재 P${activeEspPhaseIdx + 1} 남은 시간`
+                      : `P1 구간 시간`
+                    : '목표 종료까지'}
+                </div>
+                <div className="flex items-baseline gap-1.5 mt-0.5 flex-wrap">
+                  <span
+                    className={`text-[21px] font-extrabold leading-none ${isEspNextSoon ? 'animate-pulse' : ''}`}
+                    style={{
+                      color: isEspNextSoon ? 'var(--bn-warn)' : 'var(--bn-gold, var(--bn-accent))'
+                    }}
+                  >
+                    {fmtTime(curEspPhaseRemainingSec)}
+                  </span>
+                  <span
+                    className="text-[11.5px] font-bold whitespace-nowrap"
+                    style={{ color: isEspNextSoon ? 'var(--bn-warn)' : 'var(--bn-muted)' }}
+                  >
+                    {hasStarted ? `${curEspPhaseRemainingSec}초 남음` : `${curEspPhaseRemainingSec}초 구간`}
+                  </span>
+                </div>
+                <div className="text-[10.5px] text-[var(--bn-muted)] mt-0.5 truncate">
+                  {activeEspPhase
+                    ? `현재 ${fmtTime(activeEspPhase.startSec)} ~ ${fmtTime(activeEspPhase.endSec)}`
+                    : `권장 ${activeRecipe.targetMinSec || 25}~${targetSec}초`}
+                </div>
+              </div>
+
+              <div
+                className="pl-2.5 border-l min-w-0"
+                style={{ borderColor: 'var(--bn-border)' }}
+              >
+                {nextEspPhase ? (
+                  <>
+                    <div
+                      className="text-[11px] font-bold truncate"
+                      style={{ color: isEspNextSoon ? 'var(--bn-warn)' : 'var(--bn-ink)' }}
+                    >
+                      {isEspNextSoon ? ` 곧 P${nextEspPhaseIdx + 1} 전환` : `다음 P${nextEspPhaseIdx + 1} 시작 시각`}
+                    </div>
+                    <div className="flex items-baseline gap-1.5 mt-0.5 flex-wrap">
+                      <span className="text-[21px] font-extrabold leading-none text-[#ffffff]">
+                        {fmtTime(nextEspPhase.startSec)}
+                      </span>
+                      <span
+                        className="text-[12px] font-extrabold whitespace-nowrap"
+                        style={{ color: 'var(--bn-gold, var(--bn-accent))' }}
+                      >
+                        {nextEspPhase.pressure}
+                      </span>
+                    </div>
+                    <div className="text-[10.5px] text-[var(--bn-muted)] mt-0.5 truncate">
+                      {nextEspPhase.label}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-[11px] font-bold text-[var(--bn-muted)] truncate">
+                      목표 추출 종료 시각
+                    </div>
+                    <div className="flex items-baseline gap-1.5 mt-0.5 flex-wrap">
+                      <span
+                        className="text-[21px] font-extrabold leading-none"
+                        style={{ color: 'var(--bn-sage)' }}
+                      >
+                        {fmtTime(targetSec)}
+                      </span>
+                      <span className="text-[11.5px] font-bold text-[var(--bn-muted)] whitespace-nowrap">
+                        {fmtNum(targetYieldG, 1)}g
+                      </span>
+                    </div>
+                    <div className="text-[10.5px] text-[var(--bn-muted)] mt-0.5 truncate">
+                      권장 {fmtTime(activeRecipe.targetMinSec || 25)}~{fmtTime(targetSec)} 종료
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* 2. Current Step Pouring Method Guide — Positioned Directly Between Time & Step Bar */}
           {isDrip && activeStep ? (
             <div
@@ -398,6 +616,7 @@ export const TimerPanel: React.FC = () => {
                 {sched.steps.map((st, idx) => {
                   const isDone = s.timerFinished || s.elapsedSec >= st.endSec;
                   const isCur = !isDone && hasStarted && curDripStepIdx === idx;
+                  const isNext = !isDone && hasStarted && curDripStepIdx >= 0 && idx === curDripStepIdx + 1;
                   const compact5 = sched.steps.length >= 5;
                   return (
                     <div
@@ -409,26 +628,32 @@ export const TimerPanel: React.FC = () => {
                           ? 'linear-gradient(160deg, color-mix(in srgb, var(--bn-sage) 28%, transparent), var(--bn-sage-soft))'
                           : isCur
                             ? 'linear-gradient(160deg, color-mix(in srgb, var(--bn-accent) 34%, transparent), var(--bn-accent-soft))'
-                            : 'transparent'
+                            : isNext
+                              ? 'var(--bn-subcard)'
+                              : 'transparent'
                       }}
                     >
-                      <div className="flex items-center justify-center gap-0.5 leading-none">
+                      <div className="flex items-center justify-center gap-0.5 leading-none whitespace-nowrap">
                         {isDone && (
-                          <span className="text-[9.5px] font-extrabold" style={{ color: 'var(--bn-sage)' }}>
+                          <span className="text-[9px] font-extrabold" style={{ color: 'var(--bn-sage)' }}>
                             ✓
                           </span>
                         )}
                         <span
-                          className="text-[10px] font-extrabold"
+                          className="text-[9.5px] font-extrabold"
                           style={{
                             color: isDone
                               ? 'var(--bn-sage)'
                               : isCur
                                 ? 'var(--bn-gold, var(--bn-accent))'
-                                : 'var(--bn-muted)'
+                                : isNext
+                                  ? 'var(--bn-ink)'
+                                  : 'var(--bn-muted)'
                           }}
                         >
                           S{idx + 1}
+                          {compact5 ? ' ' : '·'}
+                          {fmtStepStartClock(st.startSec, compact5)}
                         </span>
                       </div>
                       <div
@@ -494,6 +719,7 @@ export const TimerPanel: React.FC = () => {
                 {espPhases.map((p, idx) => {
                   const isDone = s.timerFinished || s.elapsedSec >= p.endSec;
                   const isCur = !isDone && hasStarted && curEspPhaseIdx === idx;
+                  const isNext = !isDone && hasStarted && curEspPhaseIdx >= 0 && idx === curEspPhaseIdx + 1;
                   const isLastPhase = idx === espPhases.length - 1;
                   return (
                     <div
@@ -507,7 +733,9 @@ export const TimerPanel: React.FC = () => {
                           ? 'linear-gradient(160deg, color-mix(in srgb, var(--bn-sage) 28%, transparent), var(--bn-sage-soft))'
                           : isCur
                             ? 'linear-gradient(160deg, color-mix(in srgb, var(--bn-accent) 34%, transparent), var(--bn-accent-soft))'
-                            : 'transparent'
+                            : isNext
+                              ? 'var(--bn-subcard)'
+                              : 'transparent'
                       }}
                     >
                       <span
@@ -517,10 +745,12 @@ export const TimerPanel: React.FC = () => {
                             ? 'var(--bn-sage)'
                             : isCur
                               ? 'var(--bn-gold, var(--bn-accent))'
-                              : 'var(--bn-muted)'
+                              : isNext
+                                ? 'var(--bn-ink)'
+                                : 'var(--bn-muted)'
                         }}
                       >
-                        {isDone ? '✓ ' : ''}P{idx + 1} · {p.label}
+                        {isDone ? '✓ ' : ''}P{idx + 1}({fmtStepStartClock(p.startSec, true)}) · {p.label}
                       </span>
                       <span className="text-[11px] font-extrabold text-[#ffffff] shrink-0">
                         {isLastPhase ? `${fmtNum(targetYieldG, 1)}g` : p.pressure}
@@ -621,6 +851,7 @@ export const TimerPanel: React.FC = () => {
                 {sched.steps.map((st, idx) => {
                   const isDone = s.timerFinished || s.elapsedSec >= st.endSec;
                   const isCur = !isDone && hasStarted && curDripStepIdx === idx;
+                  const isNext = !isDone && hasStarted && curDripStepIdx >= 0 && idx === curDripStepIdx + 1;
                   return (
                     <div
                       key={idx}
@@ -672,10 +903,17 @@ export const TimerPanel: React.FC = () => {
                             )}
                             {isCur && (
                               <span
-                                className="text-[10px] font-extrabold leading-none"
+                                className="text-[10px] font-extrabold leading-none tabular"
                                 style={{ color: 'var(--bn-gold, var(--bn-accent))' }}
                               >
-                                · 진행 중
+                                · 진행 중 ({curDripStepRemainingSec}초 남음)
+                              </span>
+                            )}
+                            {isNext && (
+                              <span
+                                className="text-[10px] font-bold leading-none tabular text-[var(--bn-ink)]"
+                              >
+                                · 다음 ({fmtTime(st.startSec)} 시작)
                               </span>
                             )}
                           </div>
