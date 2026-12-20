@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BrewProvider, useBrew } from './context/BrewContext';
+import type { DesignEditionId, TabId } from './types';
 import { FoldPreviewBar, Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
 import { BrewTab } from './components/BrewTab';
@@ -8,16 +9,10 @@ import { GearTab } from './components/GearTab';
 import { LogsTab } from './components/LogsTab';
 import { SettingsTab } from './components/SettingsTab';
 import { Modals } from './components/Modals';
+import { IconBook, IconCoffee, IconHistory, IconSettings, IconSliders } from './components/Icons';
 import { computeCustomAccentTokens } from './utils/color';
-import { loadSavedCustomFontOnBoot } from './utils/customFont';
 import { useFoldViewport } from './utils/foldViewport';
 import { applyDevicePairingCode, extractPairingCodeFromInput } from './utils/gistSync';
-
-const FONT_ROOT_PX: Record<'normal' | 'large' | 'xlarge', string> = {
-  normal: '16.5px',
-  large: '18px',
-  xlarge: '19.5px'
-};
 
 const SNOW_FLAKES = [
   { left: '7%', size: 4, dur: '9s', delay: '0s' },
@@ -30,13 +25,21 @@ const SNOW_FLAKES = [
   { left: '94%', size: 3.5, dur: '12.5s', delay: '5s' }
 ];
 
+const SIDE_RAIL_TABS: Array<{ id: TabId; label: string; Icon: React.FC<{ size?: number }> }> = [
+  { id: 'brew', label: '브루잉 가이드', Icon: IconCoffee },
+  { id: 'recipes', label: '레시피 라이브러리', Icon: IconBook },
+  { id: 'gear', label: '원두 · 장비', Icon: IconSliders },
+  { id: 'logs', label: '추출 기록', Icon: IconHistory },
+  { id: 'settings', label: '화면 · 설정', Icon: IconSettings }
+];
+
 const AppShell: React.FC = () => {
-  const { state, toast, setModal, showToast, refreshGistConfig, syncWithGist } = useBrew();
+  const { state, setTab, toast, setModal, showToast, refreshGistConfig, syncWithGist } = useBrew();
   const { isHandheld, isDesktopSimActive, effectiveSimMode } = useFoldViewport(state.simMode);
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     typeof window !== 'undefined' && window.matchMedia
       ? window.matchMedia('(prefers-color-scheme: dark)').matches
-      : true
+      : false
   );
 
   useEffect(() => {
@@ -48,47 +51,114 @@ const AppShell: React.FC = () => {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
+  const edition: DesignEditionId = state.designEdition || 'lumina';
   const themeMode = state.themeMode || 'system';
   const resolvedTheme: 'dark' | 'light' =
-    themeMode === 'system' ? (systemDark ? 'dark' : 'light') : themeMode;
+    themeMode === 'system'
+      ? edition === 'chrono'
+        ? 'dark'
+        : systemDark
+          ? 'dark'
+          : 'light'
+      : themeMode;
 
   useEffect(() => {
+    document.documentElement.style.fontSize = '16px';
+    delete document.documentElement.dataset.font;
+    delete document.body.dataset.font;
+  }, []);
+
+  useEffect(() => {
+    const lightBgByEdition: Record<DesignEditionId, string> = {
+      lumina: '#eff0fa',
+      atelier: '#f4efe6',
+      botanical: '#ecf3ef',
+      chrono: '#e5e8ee',
+      kinetic: '#f6f7fb'
+    };
+    const darkBgByEdition: Record<DesignEditionId, string> = {
+      lumina: '#0b0d1b',
+      atelier: '#16120f',
+      botanical: '#0c1713',
+      chrono: '#0a0b0e',
+      kinetic: '#090b10'
+    };
     const bgHex =
       resolvedTheme === 'light'
         ? state.campingMode
-          ? '#ebf2ed'
+          ? '#dae8e0'
           : state.christmasMode
-            ? '#f4efe8'
-            : '#eef1f6'
+            ? '#e7dfd3'
+            : lightBgByEdition[edition]
         : state.campingMode
           ? '#060f0b'
           : state.christmasMode
             ? '#07110e'
-            : '#080b14';
+            : darkBgByEdition[edition];
     document.documentElement.style.colorScheme = resolvedTheme;
     document.body.style.background = bgHex;
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
       metaTheme.setAttribute('content', bgHex);
     }
-  }, [resolvedTheme, state.campingMode, state.christmasMode]);
+  }, [resolvedTheme, edition, state.campingMode, state.christmasMode]);
+
+  // reactbits.dev SpotlightCard + 2.5D TiltedCard zero-rerender pointer tracker
+  const activeSpotCardRef = useRef<HTMLElement | null>(null);
+  const activeTiltCardRef = useRef<HTMLElement | null>(null);
+  const spotRafRef = useRef<number | null>(null);
+
+  const handleShellPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return;
+    const el = e.target as HTMLElement | null;
+    const target = el?.closest?.('.bn-card') as HTMLElement | null;
+    const tiltTarget = el?.closest?.('.bn-tilt-card') as HTMLElement | null;
+
+    if (activeSpotCardRef.current && activeSpotCardRef.current !== target) {
+      activeSpotCardRef.current.style.setProperty('--spot-opacity', '0');
+    }
+    if (activeTiltCardRef.current && activeTiltCardRef.current !== tiltTarget) {
+      activeTiltCardRef.current.style.setProperty('--tilt-rx', '0deg');
+      activeTiltCardRef.current.style.setProperty('--tilt-ry', '0deg');
+    }
+    activeSpotCardRef.current = target;
+    activeTiltCardRef.current = tiltTarget;
+    if (!target && !tiltTarget) return;
+
+    const cx = e.clientX;
+    const cy = e.clientY;
+    if (spotRafRef.current !== null) window.cancelAnimationFrame(spotRafRef.current);
+    spotRafRef.current = window.requestAnimationFrame(() => {
+      if (target) {
+        const rect = target.getBoundingClientRect();
+        target.style.setProperty('--spot-x', `${Math.round(cx - rect.left)}px`);
+        target.style.setProperty('--spot-y', `${Math.round(cy - rect.top)}px`);
+        target.style.setProperty('--spot-opacity', '1');
+      }
+      if (tiltTarget) {
+        const tRect = tiltTarget.getBoundingClientRect();
+        const nx = (cx - tRect.left) / Math.max(1, tRect.width) - 0.5;
+        const ny = (cy - tRect.top) / Math.max(1, tRect.height) - 0.5;
+        tiltTarget.style.setProperty('--tilt-rx', `${(-ny * 3.4).toFixed(2)}deg`);
+        tiltTarget.style.setProperty('--tilt-ry', `${(nx * 3.4).toFixed(2)}deg`);
+      }
+    });
+  };
+
+  const handleShellPointerLeave = () => {
+    if (activeSpotCardRef.current) {
+      activeSpotCardRef.current.style.setProperty('--spot-opacity', '0');
+      activeSpotCardRef.current = null;
+    }
+    if (activeTiltCardRef.current) {
+      activeTiltCardRef.current.style.setProperty('--tilt-rx', '0deg');
+      activeTiltCardRef.current.style.setProperty('--tilt-ry', '0deg');
+      activeTiltCardRef.current = null;
+    }
+  };
 
   const isHolidayActive = Boolean(state.christmasMode) && !state.campingMode;
   const isAuroraOn = Boolean(state.auroraBg);
-
-  useEffect(() => {
-    document.documentElement.style.fontSize = FONT_ROOT_PX[state.fontSize] || '16.5px';
-  }, [state.fontSize]);
-
-  const fontFamilyMode = state.fontFamily || 'default';
-  useEffect(() => {
-    void loadSavedCustomFontOnBoot();
-  }, []);
-
-  useEffect(() => {
-    document.documentElement.dataset.font = fontFamilyMode;
-    document.body.dataset.font = fontFamilyMode;
-  }, [fontFamilyMode]);
 
   useEffect(() => {
     const consumePairingHash = () => {
@@ -157,20 +227,21 @@ const AppShell: React.FC = () => {
     <div
       id="app-shell"
       className={shellClasses}
+      data-edition={edition}
       data-handheld={isHandheld ? 'true' : 'false'}
       data-accent={state.accent}
-      data-font={fontFamilyMode}
       data-theme={resolvedTheme}
       data-camping={state.campingMode ? 'true' : 'false'}
       data-christmas={state.christmasMode ? 'true' : 'false'}
       data-aurora={isAuroraOn ? 'true' : 'false'}
       style={customStyle}
+      onPointerMove={handleShellPointerMove}
+      onPointerLeave={handleShellPointerLeave}
     >
       {isDesktopSimActive && <FoldPreviewBar />}
       <div className="bn-hinge-guide" aria-hidden="true" />
 
       <div className="bn-viewport flex flex-col">
-        {/* Optional Sticky Ambient Liquid Orbs Behind Translucent Glass Cards */}
         {isAuroraOn && (
           <div className="pointer-events-none sticky top-0 h-0 w-full overflow-visible z-0" aria-hidden="true">
             <div
@@ -205,14 +276,46 @@ const AppShell: React.FC = () => {
             ))}
           </div>
         )}
+
         <Header />
-        <main className="relative z-10 flex-1 bn-main-container bn-main-pad">
-          {state.tab === 'brew' && <BrewTab />}
-          {state.tab === 'recipes' && <RecipesTab />}
-          {state.tab === 'gear' && <GearTab />}
-          {state.tab === 'logs' && <LogsTab />}
-          {state.tab === 'settings' && <SettingsTab />}
-        </main>
+
+        {/* Edition Workspace Body: Lumina features Spatial Left Icon Rail on Desktop/Unfolded just like Proposal C */}
+        <div className="relative z-10 flex-1 flex min-w-0">
+          {edition === 'lumina' && (
+            <aside className="bn-lumina-side-rail shrink-0" aria-label="스페이셜 사이드 독">
+              <div className="sticky top-20 flex flex-col items-center gap-2 py-3 px-1.5 rounded-full border bn-lumina-rail-pill">
+                {SIDE_RAIL_TABS.map(({ id, label, Icon }) => {
+                  const active = state.tab === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setTab(id)}
+                      title={label}
+                      aria-label={label}
+                      className={`w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                        active ? 'bn-lumina-rail-btn-active' : 'bn-lumina-rail-btn'
+                      }`}
+                    >
+                      <Icon size={16} />
+                    </button>
+                  );
+                })}
+              </div>
+            </aside>
+          )}
+
+          <main className="flex-1 min-w-0 bn-main-container bn-main-pad">
+            <div key={`${edition}-${state.tab}`} className="bn-stage-enter">
+              {state.tab === 'brew' && <BrewTab />}
+              {state.tab === 'recipes' && <RecipesTab />}
+              {state.tab === 'gear' && <GearTab />}
+              {state.tab === 'logs' && <LogsTab />}
+              {state.tab === 'settings' && <SettingsTab />}
+            </div>
+          </main>
+        </div>
+
         <BottomNav />
       </div>
 

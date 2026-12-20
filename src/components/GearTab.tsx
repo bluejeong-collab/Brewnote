@@ -2,6 +2,7 @@ import React from 'react';
 import { useBrew } from '../context/BrewContext';
 import { DRIPPERS, POUR_METHODS } from '../data/equipment';
 import { beanFreshness } from '../utils/brewCalc';
+import { EditionCtaButton } from './EditionUi';
 import { IconExternalLink, IconHand, IconSnowflake, IconTent, IconZap } from './Icons';
 import type { GearSubTabId } from '../types';
 
@@ -37,31 +38,31 @@ export const GearTab: React.FC = () => {
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {state.gearSubTab === 'beans' && (
-              <button
-                type="button"
+              <EditionCtaButton
                 onClick={() => setModal({ type: 'addBean' })}
-                className="bn-btn-accent px-3.5 py-2 text-xs"
+                size="sm"
+                trailingSymbol="+"
               >
-                + 원두 추가
-              </button>
+                <span>원두 추가</span>
+              </EditionCtaButton>
             )}
             {state.gearSubTab === 'grinders' && (
-              <button
-                type="button"
+              <EditionCtaButton
                 onClick={() => setModal({ type: 'addGrinder' })}
-                className="bn-btn-accent px-3.5 py-2 text-xs"
+                size="sm"
+                trailingSymbol="+"
               >
-                + 그라인더 추가
-              </button>
+                <span>그라인더 추가</span>
+              </EditionCtaButton>
             )}
             {state.gearSubTab === 'machines' && (
-              <button
-                type="button"
+              <EditionCtaButton
                 onClick={() => setModal({ type: 'addMachine' })}
-                className="bn-btn-accent px-3.5 py-2 text-xs"
+                size="sm"
+                trailingSymbol="+"
               >
-                + 머신 추가
-              </button>
+                <span>머신 추가</span>
+              </EditionCtaButton>
             )}
           </div>
         </div>
@@ -82,7 +83,7 @@ export const GearTab: React.FC = () => {
 
       {/* BEANS */}
       {state.gearSubTab === 'beans' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bn-grid-2">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bn-grid-2 bn-stagger">
           {state.beans.map((b) => {
             const fresh = beanFreshness(b);
             const pct = Math.max(0, Math.min(100, Math.round((b.remainingGrams / Math.max(1, b.totalGrams)) * 100)));
@@ -201,7 +202,7 @@ export const GearTab: React.FC = () => {
 
       {/* GRINDERS */}
       {state.gearSubTab === 'grinders' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bn-grid-2">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bn-grid-2 bn-stagger">
           {state.grinders.map((g) => (
             <div key={g.id} className="bn-card p-4 sm:p-5 space-y-3">
               <div className="flex items-start justify-between gap-2">
@@ -276,7 +277,7 @@ export const GearTab: React.FC = () => {
 
       {/* MACHINES */}
       {state.gearSubTab === 'machines' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bn-grid-2">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bn-grid-2 bn-stagger">
           {state.machines.map((m) => (
             <div key={m.id} className="bn-card p-4 sm:p-5 space-y-3">
               <div className="flex items-start justify-between gap-2">
@@ -335,7 +336,7 @@ export const GearTab: React.FC = () => {
         <div className="space-y-4">
           <div className="space-y-2.5">
             <div className="text-sm font-bold text-[#9a9aa6]">드리퍼 (5종)</div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bn-grid-2">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bn-grid-2 bn-stagger">
               {DRIPPERS.map((d) => {
                 const isCamp = state.campingDrippers.includes(d.id);
                 return (
@@ -360,7 +361,7 @@ export const GearTab: React.FC = () => {
 
           <div className="space-y-2.5">
             <div className="text-sm font-bold text-[#9a9aa6]">푸어 방식 · 주수 도구 (2종)</div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bn-grid-2">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bn-grid-2 bn-stagger">
               {POUR_METHODS.map((p) => {
                 const isCamp = state.campingPourMethods.includes(p.id);
                 return (

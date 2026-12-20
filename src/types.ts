@@ -1,4 +1,5 @@
-export type AccentPresetId = 'christmas' | 'red' | 'cobalt' | 'steel_cyan' | 'white' | 'bronze' | 'sage' | 'custom';
+export type DesignEditionId = 'lumina' | 'atelier' | 'botanical' | 'chrono' | 'kinetic';
+export type AccentPresetId = 'edition' | 'christmas' | 'red' | 'cobalt' | 'steel_cyan' | 'white' | 'bronze' | 'sage' | 'custom';
 export type TabId = 'brew' | 'recipes' | 'gear' | 'logs' | 'settings';
 export type GearSubTabId = 'beans' | 'grinders' | 'machines' | 'drippers';
 export type SettingsSubTabId = 'display' | 'brew' | 'integrations' | 'sync';
@@ -263,6 +264,7 @@ export interface BrewSession {
 }
 
 export interface AppState {
+  designEdition?: DesignEditionId;
   accent: AccentPresetId;
   customAccentHex: string;
   fontSize: FontSizeMode;

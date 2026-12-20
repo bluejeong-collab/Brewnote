@@ -43,6 +43,7 @@ import {
   IconTent,
   IconZap
 } from './Icons';
+import { EditionCtaButton, EditionMasthead } from './EditionUi';
 import { TimerPanel } from './TimerPanel';
 
 const DRIP_TIER_LABELS: Record<string, string> = {
@@ -83,18 +84,67 @@ function compactBeanName(name?: string): string {
   return clean.length > 9 ? `${clean.slice(0, 8)}…` : clean || name;
 }
 
-const StepNumBadge: React.FC<{ num: string }> = ({ num }) => (
-  <span
-    className="text-[11px] font-extrabold px-2 py-0.5 rounded-lg tabular shrink-0 border"
-    style={{
-      borderColor: 'var(--bn-accent-border)',
-      background: 'var(--bn-accent-soft)',
-      color: 'var(--bn-gold, var(--bn-accent))'
-    }}
-  >
-    {num}
-  </span>
-);
+const StepNumBadge: React.FC<{ num: string }> = ({ num }) => {
+  const { state } = useBrew();
+  const edition = state.designEdition || 'lumina';
+
+  if (edition === 'atelier') {
+    return (
+      <span
+        className="bn-serif italic text-sm font-bold pr-2 border-r shrink-0"
+        style={{
+          borderColor: 'var(--bn-border-strong)',
+          color: 'var(--bn-accent)'
+        }}
+      >
+        N°{num}
+      </span>
+    );
+  }
+
+  if (edition === 'kinetic') {
+    return (
+      <span
+        className="px-1.5 py-0.5 text-[11px] font-mono font-black leading-none shrink-0"
+        style={{
+          background: '#0a0c10',
+          color: '#b8f33b'
+        }}
+      >
+        {num}
+      </span>
+    );
+  }
+
+  if (edition === 'chrono') {
+    return (
+      <span
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] text-[10.5px] font-mono font-bold border shrink-0"
+        style={{
+          borderColor: 'var(--bn-accent-border)',
+          background: 'var(--bn-subcard)',
+          color: 'var(--bn-accent)'
+        }}
+      >
+        <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--bn-accent)' }} />
+        CH-{num}
+      </span>
+    );
+  }
+
+  return (
+    <span
+      className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full tabular shrink-0 border"
+      style={{
+        borderColor: 'var(--bn-accent-border)',
+        background: 'var(--bn-accent-soft)',
+        color: 'var(--bn-accent)'
+      }}
+    >
+      {num}
+    </span>
+  );
+};
 
 export const BrewTab: React.FC = () => {
   const {
@@ -593,7 +643,6 @@ export const BrewTab: React.FC = () => {
       : null;
 
   const bypassMl = !isDrip ? activeRecipe.bypassWaterMl || 0 : 0;
-  const espPhases = !isDrip ? activeRecipe.phases || [] : [];
 
   const handleCopyRecipeSummary = async () => {
     const equipText = isDrip
@@ -2385,60 +2434,6 @@ export const BrewTab: React.FC = () => {
         )}
       </div>
 
-      {/* Step-by-step Pour Schedule (Drip) OR Pressure Profile (Espresso) */}
-      {isDrip && dripSched && dripSched.steps.length > 0 && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-[#9a9aa6] font-semibold">단계별 주수 가이드</span>
-            <span className="text-[#8e8e98] tabular">총 예상 {fmtTime(dripSched.totalSec)}</span>
-          </div>
-          <div className="space-y-1.5">
-            {dripSched.steps.map((st) => (
-              <div
-                key={st.idx}
-                className="px-3 py-2.5 rounded border text-xs space-y-0.5"
-                style={{ background: 'var(--bn-subcard)', borderColor: 'var(--bn-border)' }}
-              >
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="font-bold text-[#f5f5f3]">
-                    {st.idx + 1}. {st.label}
-                  </span>
-                  <span className="tabular font-semibold" style={{ color: 'var(--bn-accent)' }}>
-                    {fmtTime(st.startSec)}~{fmtTime(st.endSec)} · +{st.pourG}g (누적 {st.cumWater}g)
-                  </span>
-                </div>
-                <div className="text-[#9a9aa6] leading-relaxed break-words">{st.tip}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {!isDrip && espPhases.length > 0 && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-[#9a9aa6] font-semibold">에스프레소 압력 · 프리인퓨전 프로파일</span>
-            <span className="text-[#8e8e98]">{activeRecipe.pressureNote || `${activeMachine.pressureBar} bar`}</span>
-          </div>
-          <div className="space-y-1.5">
-            {espPhases.map((p, idx) => (
-              <div
-                key={idx}
-                className="px-3 py-2 rounded border text-xs flex items-center justify-between gap-2 flex-wrap"
-                style={{ background: 'var(--bn-subcard)', borderColor: 'var(--bn-border)' }}
-              >
-                <span className="font-bold text-[#f5f5f3]">
-                  P{idx + 1}. {p.label}
-                </span>
-                <span className="tabular text-[#b4b4be]">
-                  {p.startSec}~{p.endSec}초 · <strong style={{ color: 'var(--bn-accent)' }}>{p.pressure}</strong>
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* AI Barista Strategy, Tips & Troubleshooting */}
       {isAiActive && (
         <div
@@ -2544,149 +2539,315 @@ export const BrewTab: React.FC = () => {
 
   const compactSummaryLine = `${stepSelectedDisplay[1].main} ${stepSelectedDisplay[1].sub || ''} · ${stepSelectedDisplay[2].main} ${stepSelectedDisplay[2].sub || ''} · ${stepSelectedDisplay[5].main}`;
 
+  const edition = state.designEdition || 'lumina';
+  const isPureEdition = state.accent === 'edition' && !state.campingMode && !state.christmasMode;
+
+  const isStepItemActive = (id: BrewStep) =>
+    isUnfolded
+      ? spread === 1
+        ? id <= 2
+        : spread === 2
+          ? id >= 3 && id <= 4
+          : id >= 5
+      : step === id;
+
+  const isStepItemPast = (id: BrewStep) =>
+    isUnfolded ? (spread === 2 && id <= 2) || (spread === 3 && id <= 4) : id < step;
+
+  const expandedStepSummaryGrid = stepsExpanded && (
+    <div className="bn-step-grid mt-2.5 pt-2.5 border-t" style={{ borderColor: 'var(--bn-border)' }}>
+      {STEP_META.map((item) => {
+        const isActive = isStepItemActive(item.id);
+        const isPast = isStepItemPast(item.id);
+        const val = stepSelectedDisplay[item.id];
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => goStep(item.id)}
+            className={`bn-glass-option px-2.5 py-2.5 text-left min-w-0 !flex flex-col justify-between gap-1.5 ${
+              isActive ? 'active' : ''
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1.5 min-w-0">
+              <div className="flex items-center gap-1 min-w-0">
+                <span
+                  className="text-[10px] font-bold tabular leading-none px-1 py-0.5 rounded border shrink-0"
+                  style={{
+                    borderColor: isActive
+                      ? 'var(--bn-accent)'
+                      : isPast
+                        ? 'rgba(99, 176, 125, 0.45)'
+                        : 'var(--bn-border)',
+                    color: isActive ? 'var(--bn-accent)' : isPast ? 'var(--bn-sage)' : 'var(--bn-muted)'
+                  }}
+                >
+                  {isPast ? '✓' : item.num}
+                </span>
+                <span
+                  className="text-[11px] font-semibold truncate"
+                  style={{ color: isActive ? 'var(--bn-accent)' : 'var(--bn-muted)' }}
+                >
+                  {item.short}
+                </span>
+              </div>
+              {val.sub && (
+                <span
+                  className="text-[11px] font-bold tabular px-1.5 py-0.5 rounded border shrink-0 leading-none"
+                  style={{
+                    borderColor: isActive ? 'var(--bn-accent-border)' : 'var(--bn-border)',
+                    background: 'var(--bn-surface)',
+                    color: isActive ? 'var(--bn-accent)' : 'var(--bn-ink)'
+                  }}
+                >
+                  {val.sub}
+                </span>
+              )}
+            </div>
+            <div className="text-[13px] sm:text-sm font-bold truncate leading-snug text-[var(--bn-ink)]">
+              {val.main}
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
     <div className="space-y-3">
-      {/* Top 6-Step Progress Bar — Collapsed by Default, Expandable on Demand */}
-      <div className="bn-card p-2.5 sm:p-3">
-        <button
-          type="button"
-          onClick={() => setStepsExpanded((v) => !v)}
-          aria-expanded={stepsExpanded}
-          className="w-full text-left cursor-pointer space-y-2"
-        >
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
-              <span
-                className="text-[11px] font-extrabold tabular px-2.5 py-0.5 rounded-full border shrink-0"
-                style={{
-                  borderColor: 'var(--bn-accent-border)',
-                  background: 'var(--bn-accent-soft)',
-                  color: 'var(--bn-gold, var(--bn-accent))'
-                }}
-              >
-                {currentStepBadge}
-              </span>
-              <span className="text-xs sm:text-sm font-bold text-[#f7f7f9] shrink-0">{currentStepLabel}</span>
-              <span className="text-xs text-[var(--bn-muted)] truncate hidden sm:inline">{compactSummaryLine}</span>
-            </div>
-            <span
-              className="text-[11px] font-semibold px-2.5 py-1 rounded-full border shrink-0 transition"
-              style={{
-                borderColor: stepsExpanded ? 'var(--bn-accent-border)' : 'var(--bn-border-strong)',
-                color: stepsExpanded ? 'var(--bn-gold, var(--bn-accent))' : 'var(--bn-ink)',
-                background: stepsExpanded ? 'var(--bn-accent-soft)' : 'var(--bn-tile-bg)'
-              }}
-            >
-              {stepsExpanded ? '단계 접기 ▲' : '전체 단계 ▼'}
-            </span>
-          </div>
+      {/* Commercial Flagship Hero Masthead (landingfolio.com · styles.refero.design) */}
+      <EditionMasthead
+        beanName={activeBean?.name || '원두를 선택해 주세요'}
+        roastLevel={activeBean?.roastLevel}
+        equipmentName={isDrip ? activeDripper.name : activeMachine.name}
+        grinderSummary={`${compactGearName(activeGrinder.name)} ${formatGrinderVal(activeGrinder, s.grinderValue)}`}
+        doseG={s.doseG}
+        totalOut={Math.round(s.doseG * s.ratio)}
+        unit={isDrip ? 'ml' : 'g'}
+        tempC={s.tempC}
+        ratio={s.ratio}
+        isIced={s.isIced}
+        onQuickJumpTimer={() => goStep(6)}
+        isOnTimerStep={isUnfolded ? spread === 3 : step === 6}
+      />
 
-          {/* Slim 6-Segment Glowing Pill Progress Indicator */}
-          <div className="grid grid-cols-6 gap-1.5">
+      {/* Edition-Specific Commercial 6-Step Architecture Bar */}
+      {edition === 'kinetic' ? (
+        /* KINETIC LAB: Zero-Margin Exposed 2px Architectural Blueprint Stepper */
+        <div className="bn-card !p-0 overflow-hidden">
+          <div className="grid grid-cols-6 divide-x" style={{ borderColor: 'var(--bn-border-strong)' }}>
             {STEP_META.map((item) => {
-              const isActive = isUnfolded
-                ? spread === 1
-                  ? item.id <= 2
-                  : spread === 2
-                    ? item.id >= 3 && item.id <= 4
-                    : item.id >= 5
-                : step === item.id;
-              const isPast = isUnfolded
-                ? (spread === 2 && item.id <= 2) || (spread === 3 && item.id <= 4)
-                : item.id < step;
-              return (
-                <span
-                  key={item.id}
-                  className="h-1.5 rounded-full transition-all"
-                  style={{
-                    background: isActive
-                      ? 'linear-gradient(90deg, var(--bn-accent), var(--bn-gold, var(--bn-accent)))'
-                      : isPast
-                        ? 'var(--bn-sage)'
-                        : 'var(--bn-track-bg)'
-                  }}
-                />
-              );
-            })}
-          </div>
-        </button>
-
-        {stepsExpanded && (
-          <div className="bn-step-grid mt-2.5 pt-2.5 border-t" style={{ borderColor: 'var(--bn-border)' }}>
-            {STEP_META.map((item) => {
-              const isActive = isUnfolded
-                ? spread === 1
-                  ? item.id <= 2
-                  : spread === 2
-                    ? item.id >= 3 && item.id <= 4
-                    : item.id >= 5
-                : step === item.id;
-              const isPast = isUnfolded
-                ? (spread === 2 && item.id <= 2) || (spread === 3 && item.id <= 4)
-                : item.id < step;
-              const val = stepSelectedDisplay[item.id];
+              const isActive = isStepItemActive(item.id);
+              const isPast = isStepItemPast(item.id);
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => goStep(item.id)}
-                  className={`bn-glass-option px-2.5 py-2.5 text-left min-w-0 !flex flex-col justify-between gap-1.5 ${
-                    isActive ? 'active' : ''
-                  }`}
+                  className="py-2 px-1 text-center cursor-pointer transition-colors min-w-0"
+                  style={{
+                    background: isActive
+                      ? 'var(--bn-accent)'
+                      : isPast
+                        ? 'rgba(184, 243, 59, 0.32)'
+                        : 'transparent',
+                    color: isActive ? '#ffffff' : 'var(--bn-ink)',
+                    borderColor: 'var(--bn-border)'
+                  }}
                 >
-                  <div className="flex items-center justify-between gap-1.5 min-w-0">
-                    <div className="flex items-center gap-1 min-w-0">
-                      <span
-                        className="text-[10px] font-bold tabular leading-none px-1 py-0.5 rounded-[2px] border shrink-0"
-                        style={{
-                          borderColor: isActive
-                            ? 'var(--bn-accent)'
-                            : isPast
-                              ? 'rgba(99, 176, 125, 0.45)'
-                              : 'var(--bn-border)',
-                          color: isActive ? 'var(--bn-accent)' : isPast ? 'var(--bn-sage)' : 'var(--bn-muted)'
-                        }}
-                      >
-                        {isPast ? '✓' : item.num}
-                      </span>
-                      <span
-                        className="text-[11px] font-semibold truncate"
-                        style={{ color: isActive ? 'var(--bn-accent)' : 'var(--bn-muted)' }}
-                      >
-                        {item.short}
-                      </span>
-                    </div>
-                    {val.sub && (
-                      <span
-                        className="text-[11px] font-bold tabular px-1.5 py-0.5 rounded-[2px] border shrink-0 leading-none"
-                        style={{
-                          borderColor: isActive ? 'var(--bn-accent-border)' : 'var(--bn-border)',
-                          background: 'var(--bn-surface)',
-                          color: isActive ? 'var(--bn-accent)' : 'var(--bn-ink)'
-                        }}
-                      >
-                        {val.sub}
-                      </span>
-                    )}
+                  <div className="text-[10.5px] font-mono font-black leading-none">
+                    {isPast ? `✓${item.num}` : item.num}
                   </div>
-
+                  <div className="text-[11px] font-extrabold truncate mt-0.5">{item.short}</div>
+                </button>
+              );
+            })}
+          </div>
+          <div
+            className="px-3 py-1.5 border-t flex items-center justify-between gap-2 text-xs"
+            style={{ borderColor: 'var(--bn-border-strong)', background: 'var(--bn-surface)' }}
+          >
+            <span className="font-bold text-[var(--bn-ink)] truncate">
+              [{currentStepBadge}] {compactSummaryLine}
+            </span>
+            <button
+              type="button"
+              onClick={() => setStepsExpanded((v) => !v)}
+              className="text-[11px] font-mono font-black uppercase px-2 py-0.5 border cursor-pointer shrink-0"
+              style={{ borderColor: 'var(--bn-border-strong)', color: 'var(--bn-ink)' }}
+            >
+              {stepsExpanded ? 'HIDE ▲' : 'SUMMARY ▼'}
+            </button>
+          </div>
+          {stepsExpanded && <div className="px-3 pb-3">{expandedStepSummaryGrid}</div>}
+        </div>
+      ) : edition === 'atelier' ? (
+        /* ATELIER ROASTERY: 0.5px Magazine Chapter Index Bar */
+        <div className="bn-card px-3.5 py-2.5">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b" style={{ borderColor: 'var(--bn-border)' }}>
+            <div className="flex items-baseline gap-2 min-w-0">
+              <span className="bn-serif italic text-sm font-bold shrink-0" style={{ color: 'var(--bn-accent)' }}>
+                Chapter {currentStepBadge}
+              </span>
+              <span className="text-xs font-bold text-[var(--bn-ink)] truncate">{currentStepLabel}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStepsExpanded((v) => !v)}
+              className="text-[11px] font-semibold text-[var(--bn-muted)] hover:text-[var(--bn-ink)] cursor-pointer shrink-0"
+            >
+              {stepsExpanded ? '요약 접기 ▲' : '전체 세팅 요약 ▼'}
+            </button>
+          </div>
+          <div className="grid grid-cols-6 gap-1 pt-2">
+            {STEP_META.map((item) => {
+              const isActive = isStepItemActive(item.id);
+              const isPast = isStepItemPast(item.id);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => goStep(item.id)}
+                  className="pb-1.5 text-left cursor-pointer transition-all border-b-2 min-w-0"
+                  style={{
+                    borderColor: isActive
+                      ? 'var(--bn-accent)'
+                      : isPast
+                        ? 'var(--bn-sage)'
+                        : 'transparent'
+                  }}
+                >
                   <div
-                    className="text-[13px] sm:text-sm font-bold truncate leading-snug"
+                    className="bn-serif text-xs font-bold leading-none"
                     style={{
-                      color: 'var(--bn-ink)'
+                      color: isActive ? 'var(--bn-accent)' : isPast ? 'var(--bn-sage)' : 'var(--bn-muted)'
                     }}
                   >
-                    {val.main}
+                    {isPast ? '✓' : `N°${item.num}`}
+                  </div>
+                  <div
+                    className="text-[11px] font-semibold truncate mt-0.5"
+                    style={{ color: isActive ? 'var(--bn-ink)' : 'var(--bn-muted)' }}
+                  >
+                    {item.short}
                   </div>
                 </button>
               );
             })}
           </div>
-        )}
-      </div>
+          {expandedStepSummaryGrid}
+        </div>
+      ) : edition === 'chrono' ? (
+        /* CHRONO INSTRUMENT: Recessed Anodized Hardware LED Step Sequencer */
+        <div className="bn-card p-2.5 sm:p-3">
+          <div className="grid grid-cols-6 gap-1">
+            {STEP_META.map((item) => {
+              const isActive = isStepItemActive(item.id);
+              const isPast = isStepItemPast(item.id);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => goStep(item.id)}
+                  className="rounded-[7px] px-1.5 py-1.5 border text-center cursor-pointer transition-all min-w-0"
+                  style={{
+                    background: isActive ? 'var(--bn-surface)' : 'var(--bn-subcard)',
+                    borderColor: isActive ? 'var(--bn-accent)' : 'var(--bn-border)'
+                  }}
+                >
+                  <span
+                    className="block h-1 w-full rounded-full mb-1"
+                    style={{
+                      background: isActive
+                        ? 'var(--bn-accent)'
+                        : isPast
+                          ? 'var(--bn-sage)'
+                          : 'var(--bn-border)',
+                      boxShadow: isActive ? '0 0 6px var(--bn-accent)' : undefined
+                    }}
+                  />
+                  <div
+                    className="text-[10.5px] font-mono font-bold leading-none"
+                    style={{ color: isActive ? 'var(--bn-accent)' : 'var(--bn-ink)' }}
+                  >
+                    {item.num}
+                  </div>
+                  <div className="text-[10.5px] text-[var(--bn-muted)] truncate mt-0.5">{item.short}</div>
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-center justify-between gap-2 mt-2 pt-1.5 border-t text-xs" style={{ borderColor: 'var(--bn-border)' }}>
+            <span className="font-mono text-[11px] text-[var(--bn-muted)] truncate">{compactSummaryLine}</span>
+            <button
+              type="button"
+              onClick={() => setStepsExpanded((v) => !v)}
+              className="text-[11px] font-mono font-bold cursor-pointer shrink-0"
+              style={{ color: 'var(--bn-accent)' }}
+            >
+              {stepsExpanded ? '[CLOSE ▲]' : '[ALL STEPS ▼]'}
+            </button>
+          </div>
+          {expandedStepSummaryGrid}
+        </div>
+      ) : (
+        /* LUMINA (DEFAULT) & BOTANICAL: Floating Segmented Pill Command Stepper */
+        <div className="bn-card p-2.5 sm:p-3">
+          <div className="grid grid-cols-6 gap-1 p-1 rounded-2xl border" style={{ background: 'var(--bn-subcard)', borderColor: 'var(--bn-border)' }}>
+            {STEP_META.map((item) => {
+              const isActive = isStepItemActive(item.id);
+              const isPast = isStepItemPast(item.id);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => goStep(item.id)}
+                  className="rounded-xl py-1.5 px-1 text-center cursor-pointer transition-all min-w-0"
+                  style={{
+                    background: isActive
+                      ? edition === 'lumina' && isPureEdition
+                        ? 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 56%, #ec4899 100%)'
+                        : 'var(--bn-accent)'
+                      : 'transparent',
+                    color: isActive ? '#ffffff' : isPast ? 'var(--bn-sage)' : 'var(--bn-muted)',
+                    boxShadow: isActive ? '0 6px 14px -5px color-mix(in srgb, var(--bn-accent) 45%, transparent)' : undefined
+                  }}
+                >
+                  <div className="text-[10.5px] font-extrabold tabular leading-none">
+                    {isPast && !isActive ? `✓ ${item.num}` : item.num}
+                  </div>
+                  <div className={`text-[11px] truncate mt-0.5 ${isActive ? 'font-extrabold' : 'font-semibold'}`}>
+                    {item.short}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 mt-2 px-1">
+            <span className="text-xs text-[var(--bn-muted)] truncate">{compactSummaryLine}</span>
+            <button
+              type="button"
+              onClick={() => setStepsExpanded((v) => !v)}
+              className="text-[11px] font-bold px-2.5 py-0.5 rounded-full border shrink-0 cursor-pointer"
+              style={{
+                borderColor: 'var(--bn-border)',
+                background: 'var(--bn-subcard)',
+                color: 'var(--bn-ink)'
+              }}
+            >
+              {stepsExpanded ? '접기 ▲' : '요약 ▼'}
+            </button>
+          </div>
+          {expandedStepSummaryGrid}
+        </div>
+      )}
 
       {/* Main Step Area */}
-      <div className="bn-step-spread">
+      <div
+        key={isUnfolded ? `spread-${spread}` : `step-${step}`}
+        className="bn-step-spread bn-stage-enter"
+      >
         {isUnfolded ? (
           spread === 1 ? (
             <>
@@ -2716,34 +2877,26 @@ export const BrewTab: React.FC = () => {
         )}
       </div>
 
-      {/* Previous / Next Step Navigation Footer */}
-      <div className="bn-card p-3.5 flex items-center justify-between gap-3">
+      {/* Previous / Next Step Navigation Footer (Edition-Authentic CTA Composition) */}
+      <div className="bn-card p-3.5 flex items-center justify-between gap-3 flex-wrap">
         {isUnfolded ? (
           <>
             <button
               type="button"
               disabled={spread === 1}
               onClick={handlePrev}
-              className="bn-btn-ghost px-4 py-3 text-sm font-bold disabled:opacity-35"
+              className="bn-btn-ghost px-4 py-2.5 text-sm font-bold disabled:opacity-35"
             >
               {spread === 1 ? '← 이전 단계' : spreadPrevLabel}
             </button>
             {spread < 3 ? (
-              <button
-                type="button"
-                onClick={handleNext}
-                className="bn-btn-accent px-5 py-3 text-sm font-bold"
-              >
-                {spreadNextLabel}
-              </button>
+              <EditionCtaButton onClick={handleNext} size="lg" trailingSymbol="→">
+                <span>{spreadNextLabel.replace(/\s*→$/, '')}</span>
+              </EditionCtaButton>
             ) : (
-              <button
-                type="button"
-                onClick={completeBrewAndReset}
-                className="bn-btn-accent px-4 py-3 text-sm font-bold"
-              >
-                ↺ 브루잉 추출 완료 (기본값 초기화)
-              </button>
+              <EditionCtaButton onClick={completeBrewAndReset} size="lg" trailingSymbol="↺">
+                <span>브루잉 추출 완료 (기본값 초기화)</span>
+              </EditionCtaButton>
             )}
           </>
         ) : (
@@ -2752,26 +2905,18 @@ export const BrewTab: React.FC = () => {
               type="button"
               disabled={step === 1}
               onClick={handlePrev}
-              className="bn-btn-ghost flex-1 py-3 text-sm font-bold disabled:opacity-35"
+              className="bn-btn-ghost px-3.5 py-2.5 text-sm font-bold disabled:opacity-35 shrink-0"
             >
               ← 이전{step > 1 ? ` (${STEP_META[step - 2].short})` : ''}
             </button>
             {step < 6 ? (
-              <button
-                type="button"
-                onClick={handleNext}
-                className="bn-btn-accent flex-[1.4] py-3 text-sm font-bold"
-              >
-                다음: {STEP_META[step].short} →
-              </button>
+              <EditionCtaButton onClick={handleNext} size="lg" trailingSymbol="→" className="flex-1 min-w-[160px]">
+                <span>다음: {STEP_META[step].short}</span>
+              </EditionCtaButton>
             ) : (
-              <button
-                type="button"
-                onClick={completeBrewAndReset}
-                className="bn-btn-accent flex-[1.4] py-3 text-sm font-bold"
-              >
-                ↺ 브루잉 추출 완료 (기본값 초기화)
-              </button>
+              <EditionCtaButton onClick={completeBrewAndReset} size="lg" trailingSymbol="↺" className="flex-1 min-w-[180px]">
+                <span>추출 완료 (기본값 초기화)</span>
+              </EditionCtaButton>
             )}
           </>
         )}

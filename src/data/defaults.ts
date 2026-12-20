@@ -1,4 +1,4 @@
-import type { AppState, AccentPresetId } from "../types";
+import type { AppState, AccentPresetId, DesignEditionId } from "../types";
 import { DEFAULT_GRINDERS, DEFAULT_MACHINES } from "./equipment";
 import { DEFAULT_RECIPES } from "./recipes";
 
@@ -6,7 +6,79 @@ export const STORAGE_KEY = "brewnote_fold8_v1";
 
 export const FLAVOR_CHIPS: string[] = ["플로럴","시트러스","베리","복숭아","초콜릿","카라멜","견과류","꿀/단맛","스파이시","클린컵"];
 
-export const ACCENT_PRESETS: Array<{ id: Exclude<AccentPresetId, "custom">; name: string; hex: string }> = [
+export interface DesignEditionMeta {
+  id: DesignEditionId;
+  code: string;
+  name: string;
+  enName: string;
+  badge: string;
+  desc: string;
+  navStyle: string;
+  ctaStyle: string;
+  swatches: [string, string, string, string, string];
+  prefersDarkByDefault?: boolean;
+}
+
+export const DESIGN_EDITIONS: DesignEditionMeta[] = [
+  {
+    id: "lumina",
+    code: "EDITION C · DEFAULT",
+    name: "루미나 프리즘",
+    enName: "Lumina Iridescence",
+    badge: "기본 · 스페이셜 크리스탈",
+    desc: "원형 프리즘 발광 다이얼 + 실시간 푸어 그래프(Live Pour Graph) + 좌측 스페이셜 독 & 할로 림 필 CTA",
+    navStyle: "중앙 크리스탈 필 + 사이드 독",
+    ctaStyle: "프리즘 할로 림 화이트 필",
+    swatches: ["#F4F5FB", "#EAEAF7", "#111326", "#4F46E5", "#EC4899"]
+  },
+  {
+    id: "atelier",
+    code: "EDITION A",
+    name: "아틀리에 로스터리",
+    enName: "Atelier Roastery",
+    badge: "웜 에디토리얼 · 콰이어트 럭셔리",
+    desc: "0.5px 매거진 북 스프레드 레이아웃 + 세로 기둥형 수위 상승 차트 + 드리퍼 라인 스케치 & 분리형 원형 화살표 CTA",
+    navStyle: "중앙 플로팅 리넨 캡슐 바",
+    ctaStyle: "분리형 원형 테라코타 화살표(→)",
+    swatches: ["#F6F2EA", "#EDE5D8", "#1C1815", "#C85A32", "#3F6E52"]
+  },
+  {
+    id: "botanical",
+    code: "EDITION B-2",
+    name: "노르딕 보타니컬",
+    enName: "Nordic Botanical Studio",
+    badge: "스칸디나비안 · 오가닉 카페",
+    desc: "에메랄드·허니 이중 원형 추출 링 + 오가닉 물결(Wave) 스텝 카드 + 수온·분쇄 3분할 미니 벤토 레이아웃",
+    navStyle: "보타니컬 아일랜드 필 독",
+    ctaStyle: "포레스트 그린 & 허니 펄스 도트",
+    swatches: ["#F1F6F3", "#E3EFE8", "#10231B", "#1B6B4A", "#E09F3E"]
+  },
+  {
+    id: "chrono",
+    code: "EDITION B-1",
+    name: "크로노 인스트루먼트",
+    enName: "Chrono Instrument",
+    badge: "시네마틱 다크 · 하드웨어 계기판",
+    desc: "아노다이즈드 건메탈 듀얼 크로노그래프 + 28단 LED 프로그레스 + 2x2 리세스 게이지 & 메탈 베벨 트리거 스위치",
+    navStyle: "텔레메트리 슬롯 LED 레일",
+    ctaStyle: "머신 베벨 물리 트리거 스위치",
+    swatches: ["#0B0C0E", "#161920", "#F5F6F8", "#FF5A26", "#E2B979"],
+    prefersDarkByDefault: true
+  },
+  {
+    id: "kinetic",
+    code: "EDITION C-1",
+    name: "키네틱 커피 랩",
+    enName: "Kinetic Coffee Lab",
+    badge: "스위스 노출 그리드 · 하이컨트라스트",
+    desc: "2px 노출 직교 도면 격자 & 제로 마진 50/50 히어로 시계 + 애시드 말차 풀셀 와이프 & 하드 오프셋 블록 CTA",
+    navStyle: "스위스 2px 아키텍처 레일",
+    ctaStyle: "오프셋 하드섀도우 & 말차 태그",
+    swatches: ["#F8F9FC", "#DCE0E8", "#0A0C10", "#1E40FF", "#B8F33B"]
+  }
+];
+
+export const ACCENT_PRESETS: Array<{ id: Exclude<AccentPresetId, "custom" | "edition">; name: string; hex: string }> = [
   {
     "id": "red",
     "name": "시그니처 레드",
@@ -98,8 +170,9 @@ export function daysAgoISO(days: number): string {
 
 export function createDefaultState(): AppState {
   return {
-    accent: "red",
-    customAccentHex: "#2563EB",
+    designEdition: "lumina",
+    accent: "edition",
+    customAccentHex: "#4F46E5",
     fontSize: "normal",
     fontFamily: "default",
     themeMode: "system",
@@ -110,7 +183,7 @@ export function createDefaultState(): AppState {
     simMode: "folded",
     soundOn: true,
     campingMode: false,
-    christmasMode: true,
+    christmasMode: false,
     auroraBg: false,
     campingDrippers: ["kalita155", "v60", "bluebottle"],
     campingPourMethods: ["kettle", "simpledrip"],

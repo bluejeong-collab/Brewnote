@@ -7,6 +7,7 @@ import type {
   BrewLog,
   BrewMode,
   BrewStep,
+  DesignEditionId,
   DripperDef,
   DripTierId,
   EspressoMachine,
@@ -24,6 +25,7 @@ import type {
   TabId,
   ThemeMode
 } from '../types';
+import { DESIGN_EDITIONS } from '../data/defaults';
 import { DRIPPERS, POUR_METHODS } from '../data/equipment';
 import { DEFAULT_RECIPES } from '../data/recipes';
 import { loadState, mergeAndMigrateState, saveState } from '../utils/storage';
@@ -98,6 +100,7 @@ interface BrewContextValue {
   filteredSessionRecipes: Recipe[];
 
   // Actions
+  setDesignEdition: (edition: DesignEditionId) => void;
   setAccent: (accent: AccentPresetId) => void;
   setCustomAccentHex: (hex: string) => void;
   setFontSize: (size: FontSizeMode) => void;
@@ -527,10 +530,12 @@ function applyBeanDialInMut(draft: AppState, bean: Bean): boolean {
 
 function getSyncFingerprint(s: AppState): string {
   return JSON.stringify({
+    designEdition: s.designEdition || 'lumina',
     accent: s.accent,
     customAccentHex: s.customAccentHex,
     fontSize: s.fontSize,
     fontFamily: s.fontFamily || 'default',
+    themeMode: s.themeMode || 'system',
     soundOn: s.soundOn,
     campingMode: s.campingMode,
     campingDrippers: s.campingDrippers,
@@ -981,6 +986,15 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     activeMachines,
     filteredSessionRecipes,
 
+    setDesignEdition: (edition) => {
+      updateState((d) => {
+        d.designEdition = edition;
+        d.accent = 'edition';
+        d.christmasMode = false;
+      });
+      const meta = DESIGN_EDITIONS.find((e) => e.id === edition);
+      showToast(`${meta?.name || edition} 디자인 에디션이 적용되었습니다`);
+    },
     setAccent: (accent) =>
       updateState((d) => {
         d.accent = accent;

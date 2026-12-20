@@ -390,6 +390,7 @@ export async function verifyAndDiscoverGist(
  */
 export function buildSyncPayload(state: AppState, updatedAt?: string): GistSyncPayload {
   const cleanState: Partial<AppState> = {
+    designEdition: state.designEdition,
     accent: state.accent,
     customAccentHex: state.customAccentHex,
     fontSize: state.fontSize,

@@ -3,6 +3,7 @@ import { useBrew } from '../context/BrewContext';
 import { FLAVOR_CHIPS } from '../data/defaults';
 import { computeDialInAdvice } from '../utils/brewCalc';
 import { getGooglePhotosConfig, isGooglePhotosReady, prepareLogPhoto } from '../utils/googlePhotos';
+import { EditionCtaButton } from './EditionUi';
 import { IconCamera, IconCloud, IconImage, IconSettings } from './Icons';
 import type { SensoryProfile } from '../types';
 
@@ -397,14 +398,15 @@ export const TastingCard: React.FC = () => {
           placeholder="한 줄 테이스팅 메모 (예: 자스민 향이 화사하고 깔끔한 여운)"
           className="bn-input w-full px-3.5 py-2.5 text-sm resize-none"
         />
-        <button
-          type="button"
+        <EditionCtaButton
           disabled={processingPhoto}
           onClick={saveBrewLog}
-          className="bn-btn-accent w-full py-3.5 text-base font-bold disabled:opacity-50"
+          fullWidth
+          size="lg"
+          trailingSymbol="✓"
         >
-          {processingPhoto ? '사진 변환 중... 잠시만 기다려 주세요' : '추출 기록 저장하기 (기록 탭 이동)'}
-        </button>
+          <span>{processingPhoto ? '사진 변환 중... 잠시만 기다려 주세요' : '추출 기록 저장하기 (기록 탭 이동)'}</span>
+        </EditionCtaButton>
       </div>
     </section>
   );

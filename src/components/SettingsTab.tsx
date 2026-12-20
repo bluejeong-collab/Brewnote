@@ -1,13 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { useBrew } from '../context/BrewContext';
-import { ACCENT_PRESETS } from '../data/defaults';
+import { ACCENT_PRESETS, DESIGN_EDITIONS } from '../data/defaults';
 import { computeCustomAccentTokens, normalizeHex } from '../utils/color';
-import {
-  clearSavedCustomFont,
-  getSavedCustomFontName,
-  saveAndApplyCustomFontFile
-} from '../utils/customFont';
 import {
   FALLBACK_GEMINI_MODELS,
   getSavedGeminiApiKey,
@@ -57,10 +52,10 @@ import {
   IconTree,
   IconUpload
 } from './Icons';
-import type { FontFamilyMode, FontSizeMode, SettingsSubTabId, ThemeMode } from '../types';
+import type { SettingsSubTabId, ThemeMode } from '../types';
 
 const SETTINGS_GROUPS: Array<{ id: SettingsSubTabId; label: string; sub: string }> = [
-  { id: 'display', label: '화면 · 테마', sub: '글자 · 다크모드 · 색상' },
+  { id: 'display', label: '화면 · 테마', sub: '5종 레이아웃 · 다크모드' },
   { id: 'brew', label: '추출 · 장비', sub: '캠핑 · 알림음 · 기본값' },
   { id: 'integrations', label: 'AI · 포토 연동', sub: 'Gemini · 스킬 · 포토' },
   { id: 'sync', label: '동기화 · 백업', sub: '클라우드 · 기기연결' }
@@ -70,17 +65,6 @@ const THEME_MODE_OPTIONS: Array<{ id: ThemeMode; label: string }> = [
   { id: 'system', label: '자동 (기기)' },
   { id: 'dark', label: '다크 모드' },
   { id: 'light', label: '라이트 모드' }
-];
-
-const FONT_SIZE_OPTIONS: Array<{ id: FontSizeMode; label: string }> = [
-  { id: 'normal', label: '기본' },
-  { id: 'large', label: '더 크게' },
-  { id: 'xlarge', label: '최대 크기' }
-];
-
-const FONT_FAMILY_OPTIONS: Array<{ id: FontFamilyMode; label: string }> = [
-  { id: 'default', label: '현재 폰트 (기본)' },
-  { id: 'system', label: '핸드폰 설정 폰트' }
 ];
 
 function formatSyncTime(iso: string): string {
@@ -99,9 +83,8 @@ function formatSyncTime(iso: string): string {
 export const SettingsTab: React.FC = () => {
   const {
     state,
+    setDesignEdition,
     setSettingsSubTab,
-    setFontSize,
-    setFontFamily,
     setThemeMode,
     setAccent,
     setCustomAccentHex,
@@ -135,9 +118,6 @@ export const SettingsTab: React.FC = () => {
   const [testingKey, setTestingKey] = useState(false);
   const [keyTestMsg, setKeyTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const customFontInputRef = useRef<HTMLInputElement | null>(null);
-  const [customFontName, setCustomFontName] = useState<string>(() => getSavedCustomFontName());
-  const [loadingCustomFont, setLoadingCustomFont] = useState<boolean>(false);
 
   // GitHub Gist Cloud Sync local form states
   const [gistTokenInput, setGistTokenInput] = useState(() => getGistSyncConfig().token);
@@ -168,6 +148,7 @@ export const SettingsTab: React.FC = () => {
   } | null>(null);
   const [gphotosMsg, setGphotosMsg] = useState<{ ok: boolean; text: string; url?: string } | null>(null);
   const [gphotosGuideOpen, setGphotosGuideOpen] = useState<boolean>(false);
+  const [themeAdvancedOpen, setThemeAdvancedOpen] = useState<boolean>(false);
 
   useEffect(() => {
     setHexDraft(state.customAccentHex);
@@ -713,7 +694,7 @@ export const SettingsTab: React.FC = () => {
               </span>
             </div>
             <p className="text-sm text-[#8e8e98] mt-1 leading-relaxed">
-              원두·장비·레시피·추출 기록뿐 아니라 <strong>설정 화면의 모든 항목(Gemini API 키 암호화·구글 포토 앨범·바리스타 스킬·테마·글자 크기)</strong>을 비공개(Secret) Gist로 자동 동기화합니다.
+              원두·장비·레시피·추출 기록뿐 아니라 <strong>설정 화면의 모든 항목(Gemini API 키 암호화·구글 포토 앨범·바리스타 스킬·디자인 에디션·테마)</strong>을 비공개(Secret) Gist로 자동 동기화합니다.
             </p>
             <p className="text-xs text-[#9a9aa6] mt-1">
               ※ 한 번만 복사 가능한 GitHub 토큰도 아래 <strong>[토큰 복사]</strong> 또는 <strong>[모바일 · 다른 브라우저 QR/링크 연결]</strong>로 재발급 없이 언제든 다른 브라우저·핸드폰에 그대로 복제할 수 있습니다.
@@ -959,135 +940,36 @@ export const SettingsTab: React.FC = () => {
       </section>
       )}
 
-      {/* [GROUP 1: 화면 · 테마] 1. Font Size & Font Family */}
+      {/* [GROUP 1: 화면 · 테마] Unified Design Editions, Screen Mode, Season Theme & Accent Palette */}
       {activeGroup === 'display' && (
-      <>
-      <section className="bn-card p-4 sm:p-5 space-y-3.5">
-        <div>
-          <h2 className="text-base font-bold text-[#f5f5f3]">글자 크기 · 폰트</h2>
-          <p className="text-sm text-[#8e8e98] mt-0.5">화면 전체 글씨 크기와 사용할 글자 폰트를 선택합니다.</p>
-        </div>
-
-        <div className="bn-subcard p-3.5 space-y-2.5">
-          <div className="text-xs font-semibold text-[var(--bn-muted)]">글자 크기</div>
-          <div className="grid grid-cols-3 gap-2">
-            {FONT_SIZE_OPTIONS.map((opt) => {
-              const active = state.fontSize === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setFontSize(opt.id)}
-                  className={`px-2.5 py-2.5 text-center transition cursor-pointer ${
-                    active ? 'bn-btn-accent' : 'bn-pill'
-                  }`}
-                >
-                  <span className="text-xs sm:text-sm font-bold whitespace-nowrap">{opt.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="bn-subcard p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="text-xs font-semibold text-[var(--bn-muted)]">글자 폰트</span>
-            <span className="text-[11px] text-[#8e8e98]">
-              {(state.fontFamily || 'default') === 'system'
-                ? customFontName
-                  ? `내 폰트(${customFontName}) 적용 중`
-                  : '핸드폰 시스템 글꼴 사용 중'
-                : '앱 기본 글꼴(Pretendard) 사용 중'}
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            {FONT_FAMILY_OPTIONS.map((opt) => {
-              const active = (state.fontFamily || 'default') === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setFontFamily(opt.id)}
-                  className={`px-3 py-2.5 text-center transition cursor-pointer ${
-                    active ? 'bn-btn-accent' : 'bn-pill'
-                  }`}
-                >
-                  <span className="text-xs sm:text-sm font-bold whitespace-nowrap">{opt.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {(state.fontFamily || 'default') === 'system' && (
-            <div className="pt-2 border-t space-y-2 text-xs" style={{ borderColor: 'var(--bn-border)' }}>
-              <div className="text-[11px] text-[var(--bn-muted)] leading-relaxed">
-                삼성 인터넷·iOS에서는 휴대폰 설정 글꼴이 바로 반영됩니다. 갤럭시 <strong>Chrome</strong>은 브라우저 보안 정책상 삼성 시스템 글꼴 접근을 차단하므로, 크롬에서 원하는 폰트를 쓰시려면 아래에서 폰트 파일(<code>.ttf</code> / <code>.otf</code> / <code>.woff2</code>)을 직접 불러오세요.
-              </div>
-              <input
-                ref={customFontInputRef}
-                type="file"
-                accept=".ttf,.otf,.woff,.woff2,font/*"
-                className="hidden"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (!file) return;
-                  setLoadingCustomFont(true);
-                  try {
-                    const savedName = await saveAndApplyCustomFontFile(file);
-                    setCustomFontName(savedName);
-                    setFontFamily('system');
-                    showToast(`✓ 내 폰트 "${savedName}" 적용 완료`);
-                  } catch (err) {
-                    showToast(err instanceof Error ? err.message : '폰트 파일을 불러오지 못했습니다');
-                  } finally {
-                    setLoadingCustomFont(false);
-                  }
+      <section className="bn-card p-4 sm:p-5 space-y-4">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="min-w-0 flex-1 basis-[260px]">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-base font-bold text-[#f5f5f3]">디자인 에디션 · 화면 테마</h2>
+              <span
+                className="text-[11px] font-extrabold px-2 py-0.5 rounded-full border"
+                style={{
+                  borderColor: 'var(--bn-accent-border)',
+                  background: 'var(--bn-accent-soft)',
+                  color: 'var(--bn-accent)'
                 }}
-              />
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  disabled={loadingCustomFont}
-                  onClick={() => customFontInputRef.current?.click()}
-                  className="bn-btn-ghost px-3 py-1.5 text-xs font-semibold"
-                >
-                  <IconUpload size={13} />
-                  <span>{loadingCustomFont ? '적용 중...' : customFontName ? '다른 폰트 파일 변경' : '내 폰트 파일(.ttf/.otf) 적용'}</span>
-                </button>
-                {customFontName && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await clearSavedCustomFont();
-                      setCustomFontName('');
-                      showToast('등록된 폰트 파일을 해제하고 기기 시스템 기본 글꼴로 전환했습니다');
-                    }}
-                    className="bn-pill px-2.5 py-1.5 text-xs"
-                  >
-                    등록 폰트 해제 ({customFontName})
-                  </button>
-                )}
-              </div>
+              >
+                {DESIGN_EDITIONS.find((e) => e.id === (state.designEdition || 'lumina'))?.name || '루미나 프리즘'}
+              </span>
             </div>
-          )}
-        </div>
-      </section>
+            <p className="text-xs sm:text-sm text-[var(--bn-muted)] mt-0.5 leading-relaxed">
+              5종 고유 레이아웃 에디션, 다크/라이트 화면 모드, 시즌 테마 및 포인트 컬러를 한곳에서 설정합니다.
+            </p>
+          </div>
 
-      {/* 2. Theme Mode (System / Dark / Light), Holiday Season Theme & Accent Palette */}
-      <section className="bn-card p-5 space-y-4">
-        <div>
-          <h2 className="text-base font-bold text-[#f5f5f3]">화면 모드 · 시즌 테마 · 강조색상</h2>
-          <p className="text-sm text-[var(--bn-muted)] mt-0.5">
-            핸드폰 다크 모드 자동 연동, 크리스마스 홀리데이 테마 및 포인트 컬러를 설정합니다.
-          </p>
-        </div>
-
-        {/* Phone System Dark/Light Mode Selector */}
-        <div className="bn-subcard p-3.5 space-y-2.5">
-          <div className="text-sm font-bold text-[#f7f7f9]">화면 모드 (다크 / 라이트)</div>
-
-          <div className="grid grid-cols-3 gap-2">
+          {/* Inline Screen Mode (System / Dark / Light) Segmented Switcher */}
+          <div
+            className="inline-flex items-center gap-1 p-1 rounded-full border shrink-0"
+            style={{ background: 'var(--bn-subcard)', borderColor: 'var(--bn-border)' }}
+            role="group"
+            aria-label="화면 모드 선택"
+          >
             {THEME_MODE_OPTIONS.map((opt) => {
               const active = (state.themeMode || 'system') === opt.id;
               return (
@@ -1095,78 +977,272 @@ export const SettingsTab: React.FC = () => {
                   key={opt.id}
                   type="button"
                   onClick={() => setThemeMode(opt.id)}
-                  className={`px-2.5 py-2.5 text-center transition cursor-pointer ${
-                    active ? 'bn-btn-accent' : 'bn-pill'
+                  className={`px-3 py-1.5 text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                    active ? 'bn-btn-accent' : 'text-[var(--bn-muted)] hover:text-[var(--bn-ink)]'
                   }`}
+                  style={!active ? { borderRadius: '9999px' } : undefined}
                 >
-                  <span className="text-xs sm:text-sm font-bold whitespace-nowrap">{opt.label}</span>
+                  {opt.label}
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Christmas Holiday Theme Feature Banner */}
-        <div
-          className="p-3.5 rounded-2xl border flex items-center justify-between gap-3 flex-wrap"
-          style={{
-            background: state.christmasMode
-              ? 'linear-gradient(135deg, rgba(226, 59, 78, 0.16), rgba(56, 184, 120, 0.14))'
-              : 'var(--bn-subcard)',
-            borderColor: state.christmasMode ? 'rgba(243, 198, 111, 0.45)' : 'var(--bn-border)'
-          }}
-        >
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            <span
-              className="w-9 h-9 rounded-xl flex items-center justify-center border shrink-0"
+        <div className="bn-editions-grid bn-stagger">
+          {DESIGN_EDITIONS.map((ed) => {
+            const currentEdition = state.designEdition || 'lumina';
+            const active = currentEdition === ed.id;
+            const isDefault = ed.id === 'lumina';
+            return (
+              <button
+                key={ed.id}
+                type="button"
+                onClick={() => {
+                  setDesignEdition(ed.id);
+                  showToast(`✓ ${ed.name} (${ed.enName}) 에디션이 적용되었습니다`);
+                }}
+                className={`bn-tilt-card p-3.5 text-left transition cursor-pointer flex flex-col justify-between gap-2.5 border min-w-0 ${
+                  ed.id === 'lumina' ? 'col-span-full' : ''
+                }`}
+                style={{
+                  borderRadius:
+                    ed.id === 'kinetic'
+                      ? '8px'
+                      : ed.id === 'atelier' || ed.id === 'chrono'
+                        ? '13px'
+                        : '20px',
+                  borderColor: active ? 'var(--bn-accent)' : 'var(--bn-border)',
+                  borderWidth: active ? '1.5px' : '1px',
+                  background: active ? 'var(--bn-accent-soft)' : 'var(--bn-subcard)',
+                  boxShadow: active ? '0 10px 24px -10px var(--bn-accent-soft-hover)' : undefined
+                }}
+              >
+                <div className="flex items-start justify-between gap-2.5 w-full">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span
+                        className="text-[10px] font-extrabold tracking-wider uppercase px-1.5 py-0.5 rounded border"
+                        style={{
+                          borderColor: active ? 'var(--bn-accent-border)' : 'var(--bn-border)',
+                          color: active ? 'var(--bn-accent)' : 'var(--bn-muted)',
+                          background: 'var(--bn-surface)'
+                        }}
+                      >
+                        {ed.code}
+                      </span>
+                      {isDefault && (
+                        <span
+                          className="text-[10px] font-extrabold px-1.5 py-0.5 rounded"
+                          style={{
+                            background: 'var(--bn-sage-soft)',
+                            color: 'var(--bn-sage)'
+                          }}
+                        >
+                          기본 테마
+                        </span>
+                      )}
+                      {active && (
+                        <span
+                          className="text-[10.5px] font-extrabold"
+                          style={{ color: 'var(--bn-accent)' }}
+                        >
+                          ● 적용 중
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="mt-1.5 flex items-baseline gap-1.5 flex-wrap">
+                      <span className="text-[15px] font-extrabold text-[var(--bn-ink)]">{ed.name}</span>
+                      <span className="text-xs font-semibold text-[var(--bn-muted)]">{ed.enName}</span>
+                    </div>
+                  </div>
+
+                  {/* 5-Color Signature Palette Chips */}
+                  <div className="flex items-center -space-x-1 shrink-0 pt-0.5" aria-hidden="true">
+                    {ed.swatches.map((hex, i) => (
+                      <span
+                        key={i}
+                        className="w-5 h-5 rounded-full border"
+                        style={{
+                          background: hex,
+                          borderColor: 'rgba(128,128,128,0.38)',
+                          zIndex: i + 1
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className="text-xs text-[var(--bn-muted)] leading-relaxed">{ed.desc}</div>
+
+                <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                  <span
+                    className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full border"
+                    style={{
+                      borderColor: 'var(--bn-border)',
+                      background: 'var(--bn-surface)',
+                      color: 'var(--bn-ink)'
+                    }}
+                  >
+                    메뉴: {ed.navStyle}
+                  </span>
+                  <span
+                    className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full border"
+                    style={{
+                      borderColor: 'var(--bn-border)',
+                      background: 'var(--bn-surface)',
+                      color: 'var(--bn-ink)'
+                    }}
+                  >
+                    CTA: {ed.ctaStyle}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Collapsible Optional Season & Custom Color Overrides so 5 Flagship Editions Stay Clean */}
+        <div className="pt-2.5 border-t" style={{ borderColor: 'var(--bn-border)' }}>
+          <button
+            type="button"
+            onClick={() => setThemeAdvancedOpen((v) => !v)}
+            aria-expanded={themeAdvancedOpen}
+            className="w-full flex items-center justify-between gap-2 py-1 text-left cursor-pointer"
+          >
+            <div className="min-w-0">
+              <span className="text-xs sm:text-sm font-bold text-[var(--bn-ink)]">
+                추가 시즌 효과 · 개별 포인트 컬러 커스텀
+              </span>
+              <span className="text-[11px] text-[var(--bn-muted)] ml-1.5">
+                {state.christmasMode
+                  ? '(홀리데이 ON)'
+                  : state.accent !== 'edition'
+                    ? '(커스텀 강조색)'
+                    : '(에디션 고유 팔레트)'}
+              </span>
+            </div>
+            <span className="bn-pill px-2.5 py-0.5 text-[11px] font-semibold shrink-0">
+              {themeAdvancedOpen ? '접기 ▲' : '열기 ▼'}
+            </span>
+          </button>
+
+          {themeAdvancedOpen && (
+            <div className="space-y-3 mt-3">
+        {/* Season Holiday Theme & Background Aurora Glow (Unified Inside Same Card) */}
+        <div className="bn-subcard space-y-3">
+          <div className="text-xs font-semibold text-[var(--bn-muted)]">시즌 테마 · 배경 효과</div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {/* Christmas Holiday Theme */}
+            <div
+              className="p-3 rounded-2xl border flex items-center justify-between gap-2.5"
               style={{
-                borderColor: 'rgba(243, 198, 111, 0.4)',
-                background: 'rgba(243, 198, 111, 0.12)',
-                color: 'var(--bn-gold, #f3c66f)'
+                background: state.christmasMode
+                  ? 'linear-gradient(135deg, rgba(226, 59, 78, 0.16), rgba(56, 184, 120, 0.14))'
+                  : 'var(--bn-subcard)',
+                borderColor: state.christmasMode ? 'rgba(243, 198, 111, 0.45)' : 'var(--bn-border)'
               }}
             >
-              <IconTree size={18} />
-            </span>
-            <div className="min-w-0">
-              <div className="text-sm font-bold text-[#f7f7f9]">크리스마스 홀리데이 테마</div>
-              <div className="text-xs text-[var(--bn-muted)] mt-0.5">
-                베리 레드 · 파인 그린 · 샴페인 골드 무드 및 은은한 눈송이 효과
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <span
+                  className="w-8 h-8 rounded-xl flex items-center justify-center border shrink-0"
+                  style={{
+                    borderColor: 'rgba(243, 198, 111, 0.4)',
+                    background: 'rgba(243, 198, 111, 0.12)',
+                    color: 'var(--bn-gold, #f3c66f)'
+                  }}
+                >
+                  <IconTree size={16} />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-bold text-[#f7f7f9] truncate">크리스마스 홀리데이</div>
+                  <div className="text-[11px] text-[var(--bn-muted)] truncate">
+                    레드·그린·골드 &amp; 눈송이 무드
+                  </div>
+                </div>
               </div>
+              <button
+                type="button"
+                onClick={toggleChristmasMode}
+                className={`px-3 py-1.5 text-xs font-bold shrink-0 ${state.christmasMode ? 'bn-btn-accent' : 'bn-btn-ghost'}`}
+              >
+                {state.christmasMode ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            {/* Optional Background Aurora Glow */}
+            <div
+              className="p-3 rounded-2xl border flex items-center justify-between gap-2.5"
+              style={{
+                background: 'var(--bn-subcard)',
+                borderColor: state.auroraBg ? 'var(--bn-accent-border)' : 'var(--bn-border)'
+              }}
+            >
+              <div className="min-w-0 flex-1">
+                <div className="text-xs sm:text-sm font-bold text-[#f7f7f9] flex items-center gap-1.5">
+                  <IconSparkles size={14} />
+                  <span className="truncate">배경 오로라 광원</span>
+                </div>
+                <div className="text-[11px] text-[var(--bn-muted)] truncate mt-0.5">
+                  카드 뒤 은은한 컬러 광원 투과 (기본 OFF)
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={toggleAuroraBg}
+                className={`px-3 py-1.5 text-xs font-bold shrink-0 ${state.auroraBg ? 'bn-btn-accent' : 'bn-btn-ghost'}`}
+              >
+                {state.auroraBg ? 'ON' : 'OFF'}
+              </button>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={toggleChristmasMode}
-            className={`px-4 py-2 text-xs font-bold shrink-0 ${state.christmasMode ? 'bn-btn-accent' : 'bn-btn-ghost'}`}
-          >
-            {state.christmasMode ? '홀리데이 ON' : '홀리데이 켜기'}
-          </button>
         </div>
 
-        {/* Optional Background Aurora Glow Toggle (Default OFF for crisp readability) */}
-        <div className="bn-subcard p-3.5 flex items-center justify-between gap-3 flex-wrap">
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-bold text-[#f7f7f9] flex items-center gap-1.5">
-              <IconSparkles size={14} />
-              <span>배경 오로라 광원 효과</span>
-            </div>
-            <div className="text-xs text-[var(--bn-muted)] mt-0.5 leading-relaxed">
-              유리 카드 뒤 컬러 광원 투과 효과 · 끄면 글자 가독성이 훨씬 또렷해집니다 (기본 OFF)
-            </div>
+        {/* Presets (Edition Signature Restore + Individual Color Overrides) */}
+        <div className="bn-subcard space-y-2.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-xs font-semibold text-[var(--bn-muted)]">포인트 컬러 (에디션 고유색 또는 커스텀)</span>
+            {state.accent !== 'edition' && !state.christmasMode && (
+              <span className="text-[11px] text-[var(--bn-muted)]">개별 강조색 오버라이드 적용 중</span>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={toggleAuroraBg}
-            className={`px-4 py-2 text-xs font-bold shrink-0 ${state.auroraBg ? 'bn-btn-accent' : 'bn-btn-ghost'}`}
-          >
-            {state.auroraBg ? 'ON' : 'OFF'}
-          </button>
-        </div>
-
-        {/* Presets (Without Duplicate Holiday Preset) */}
-        <div className="space-y-2">
-          <div className="text-xs font-semibold text-[var(--bn-muted)]">기본 프리셋</div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {(() => {
+              const curEd = DESIGN_EDITIONS.find((e) => e.id === (state.designEdition || 'lumina')) || DESIGN_EDITIONS[0];
+              const isEditionPure = !state.christmasMode && state.accent === 'edition';
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccent('edition');
+                    setHexDraft(curEd.swatches[3]);
+                  }}
+                  className="bn-subcard px-3 py-2.5 flex items-center gap-2.5 text-left cursor-pointer transition col-span-full min-w-0"
+                  style={{
+                    borderColor: isEditionPure ? curEd.swatches[3] : 'var(--bn-border)',
+                    borderBottom: isEditionPure ? `2px solid ${curEd.swatches[3]}` : undefined
+                  }}
+                >
+                  <span
+                    className="w-5 h-5 rounded-full shrink-0 border"
+                    style={{
+                      background: `linear-gradient(135deg, ${curEd.swatches[3]} 0%, ${curEd.swatches[4]} 100%)`,
+                      borderColor: 'rgba(255,255,255,0.4)'
+                    }}
+                  />
+                  <span className="text-sm font-bold text-[#f5f5f3] truncate">
+                    {curEd.name} 고유 팔레트 (기본 추천)
+                  </span>
+                  {isEditionPure && (
+                    <span className="ml-auto text-xs font-extrabold shrink-0" style={{ color: 'var(--bn-accent)' }}>
+                      ✓ 적용 중
+                    </span>
+                  )}
+                </button>
+              );
+            })()}
             {ACCENT_PRESETS.map((p) => {
               const active = !state.christmasMode && state.accent === p.id;
               return (
@@ -1237,8 +1313,10 @@ export const SettingsTab: React.FC = () => {
             </button>
           </div>
         </div>
+            </div>
+          )}
+        </div>
       </section>
-      </>
       )}
 
       {/* [GROUP 2: 추출 · 장비] 3. Brewing & Equipment Preferences */}

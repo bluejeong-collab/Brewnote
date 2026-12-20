@@ -6,6 +6,7 @@ import { computeRecommendedTempC, getRecipeGrindSpec } from './brewCalc';
 const DEFAULTS_MIGRATION_V2_KEY = 'brewnote_defaults_20261218_v3';
 const DEFAULTS_MIGRATION_V4_KEY = 'brewnote_defaults_20261218_v4';
 const CHRISTMAS_SEASON_INIT_KEY = 'brewnote_liquid_glass_fold8_init_v1';
+const DESIGN_EDITIONS_MIGRATION_V1_KEY = 'brewnote_design_editions_20261220_v1';
 
 export function mergeAndMigrateState(parsed: Partial<AppState> | null | undefined): AppState {
   const base = createDefaultState();
@@ -60,6 +61,9 @@ export function mergeAndMigrateState(parsed: Partial<AppState> | null | undefine
   if (!merged.fontFamily || !['default', 'system'].includes(merged.fontFamily)) {
     merged.fontFamily = 'default';
   }
+  if (!merged.designEdition || !['lumina', 'atelier', 'botanical', 'chrono', 'kinetic'].includes(merged.designEdition)) {
+    merged.designEdition = 'lumina';
+  }
   if (!merged.themeMode || !['system', 'dark', 'light'].includes(merged.themeMode)) {
     merged.themeMode = 'system';
   }
@@ -79,9 +83,13 @@ export function mergeAndMigrateState(parsed: Partial<AppState> | null | undefine
   merged.auroraBg = parsed.auroraBg === undefined ? false : Boolean(parsed.auroraBg);
   try {
     if (typeof localStorage !== 'undefined' && localStorage.getItem(CHRISTMAS_SEASON_INIT_KEY) !== '1') {
-      merged.christmasMode = true;
-      merged.simMode = 'folded';
       localStorage.setItem(CHRISTMAS_SEASON_INIT_KEY, '1');
+    }
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(DESIGN_EDITIONS_MIGRATION_V1_KEY) !== '1') {
+      merged.designEdition = 'lumina';
+      merged.accent = 'edition';
+      merged.christmasMode = false;
+      localStorage.setItem(DESIGN_EDITIONS_MIGRATION_V1_KEY, '1');
       saveState(merged);
     }
   } catch {

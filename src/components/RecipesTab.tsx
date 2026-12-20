@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useBrew } from '../context/BrewContext';
 import { DRIPPERS, DRIP_TIERS, ESP_TIERS } from '../data/equipment';
 import { fmtDoseG, fmtTime } from '../utils/brewCalc';
+import { EditionCtaButton } from './EditionUi';
 import { IconArrowUpDown, IconCompass, IconExternalLink } from './Icons';
 import type { BrewMode, DripTierId, EspTierId } from '../types';
 
@@ -61,13 +62,13 @@ export const RecipesTab: React.FC = () => {
                 <span>순서 · 표시</span>
               </button>
             )}
-            <button
-              type="button"
+            <EditionCtaButton
               onClick={() => setModal({ type: 'addRecipe' })}
-              className="bn-btn-accent px-3.5 py-2 text-xs"
+              size="sm"
+              trailingSymbol="+"
             >
-              + 레시피 추가
-            </button>
+              <span>레시피 추가</span>
+            </EditionCtaButton>
           </div>
         </div>
 
@@ -146,7 +147,7 @@ export const RecipesTab: React.FC = () => {
         )}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bn-grid-2">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bn-grid-2 bn-stagger">
         {recipes.map((rec) => {
           const isDrip = rec.category === 'drip';
           const timeText = isDrip
@@ -263,13 +264,13 @@ export const RecipesTab: React.FC = () => {
                     </button>
                   )}
                 </div>
-                <button
-                  type="button"
+                <EditionCtaButton
                   onClick={() => loadRecipeFromLibrary(rec.id)}
-                  className="bn-btn-accent px-3.5 py-2 text-xs"
+                  size="sm"
+                  trailingSymbol="→"
                 >
-                  불러오기 →
-                </button>
+                  <span>불러오기</span>
+                </EditionCtaButton>
               </div>
             </div>
           );
