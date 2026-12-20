@@ -2274,3 +2274,73 @@ input[type="range"].bn-range::-webkit-slider-thumb {
   border: 1.5px solid #0a0c10;
   box-shadow: none;
 }
+
+/* ==========================================================================
+   SELECTED STATE GUARANTEE (all 5 editions · light & dark)
+   Edition-specific neutral pill/option overrides were declared later than the
+   generic .active rules, so selected machine / drink style / extraction mode
+   lost their highlight. These rules come last and restore a clear selection.
+   ========================================================================== */
+.bn-shell[data-edition] .bn-pill.active,
+.bn-shell[data-edition] .bn-glass-option.active {
+  background: var(--bn-accent-soft);
+  border-color: var(--bn-accent);
+  color: var(--bn-accent);
+  box-shadow:
+    0 0 0 1.5px var(--bn-accent),
+    0 8px 18px -8px color-mix(in srgb, var(--bn-accent) 45%, transparent);
+  font-weight: 700;
+}
+.bn-shell[data-edition] .bn-glass-option.active {
+  position: relative;
+}
+.bn-shell[data-edition="lumina"][data-accent="edition"][data-camping="false"][data-christmas="false"] .bn-pill.active,
+.bn-shell[data-edition="lumina"][data-accent="edition"][data-camping="false"][data-christmas="false"] .bn-glass-option.active {
+  background: linear-gradient(135deg, rgba(79, 70, 229, 0.14), rgba(236, 72, 153, 0.14));
+  border-color: #6366f1;
+  box-shadow:
+    0 0 0 1.5px #6366f1,
+    0 10px 22px -8px rgba(99, 102, 241, 0.4);
+}
+.bn-shell[data-edition="atelier"] .bn-glass-option.active,
+.bn-shell[data-edition="kinetic"] .bn-glass-option.active,
+.bn-shell[data-edition="chrono"] .bn-glass-option.active {
+  box-shadow: inset 3px 0 0 var(--bn-accent), 0 0 0 1.5px var(--bn-accent) !important;
+}
+.bn-shell[data-edition="kinetic"] .bn-pill.active {
+  box-shadow: 2px 2px 0 var(--bn-border-strong) !important;
+}
+
+/* Dark mode: unselected options must stay quiet so the selected one reads first */
+.bn-shell[data-edition]:not([data-theme="light"]) .bn-pill:not(.active),
+.bn-shell[data-edition]:not([data-theme="light"]) .bn-glass-option:not(.active) {
+  background: var(--bn-subcard);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid var(--bn-border);
+  box-shadow: none;
+  color: var(--bn-muted);
+}
+.bn-shell[data-edition]:not([data-theme="light"]) .bn-glass-option:not(.active) {
+  color: var(--bn-ink);
+}
+.bn-shell[data-edition]:not([data-theme="light"]) .bn-pill:not(.active):hover,
+.bn-shell[data-edition]:not([data-theme="light"]) .bn-glass-option:not(.active):hover {
+  background: var(--bn-surface);
+  border-color: var(--bn-border-strong);
+  color: var(--bn-ink);
+}
+.bn-shell[data-edition]:not([data-theme="light"]) .bn-pill.active,
+.bn-shell[data-edition]:not([data-theme="light"]) .bn-glass-option.active {
+  background: var(--bn-accent-soft-hover);
+  color: var(--bn-ink);
+}
+.bn-shell[data-edition="lumina"]:not([data-theme="light"])[data-accent="edition"][data-camping="false"][data-christmas="false"] .bn-pill.active,
+.bn-shell[data-edition="lumina"]:not([data-theme="light"])[data-accent="edition"][data-camping="false"][data-christmas="false"] .bn-glass-option.active {
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.32), rgba(236, 72, 153, 0.26));
+  border-color: #818cf8;
+  color: #ffffff;
+  box-shadow:
+    0 0 0 1.5px #818cf8,
+    0 10px 24px -8px rgba(99, 102, 241, 0.55);
+}
