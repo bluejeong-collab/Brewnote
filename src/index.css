@@ -1339,6 +1339,206 @@ input[type="range"].bn-range::-webkit-slider-thumb {
   }
 }
 
+/* 스크롤을 내리면 상단 헤더 영역(브랜드 바 + 세션 브레드크럼 바)을 숨기고 최상단에 올리면 다시 표시 */
+.bn-auto-hide-header {
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease,
+    background-color 0.25s ease,
+    border-color 0.25s ease;
+  will-change: transform, opacity;
+}
+.bn-auto-hide-header.is-hidden {
+  transform: translate3d(0, -105%, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   2번 브루잉 가이드 3D 버티컬 컨베이어 단계 전환 모션
+   (reactbits.dev 스프링 블러 리빌 + scrolltide.co 3D 드럼 퍼스펙티브 + styles.refero.design 글레어 스윕)
+   ========================================================================== */
+@keyframes bnConveyorExitUp {
+  0% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate3d(0, 0, 0) rotateX(0deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    filter: blur(5px);
+    transform: translate3d(0, -112%, -22px) rotateX(26deg) scale(0.93);
+  }
+}
+
+@keyframes bnConveyorPromoteUp {
+  0% {
+    opacity: 0.88;
+    filter: blur(1.5px);
+    transform: translate3d(0, 56px, -8px) rotateX(-10deg) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate3d(0, 0, 0) rotateX(0deg) scale(1);
+  }
+}
+
+@keyframes bnConveyorEnterBottom {
+  0% {
+    opacity: 0;
+    filter: blur(6px);
+    transform: translate3d(0, 54px, -24px) rotateX(-24deg) scale(0.94);
+  }
+  62% {
+    opacity: 1;
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate3d(0, 0, 0) rotateX(0deg) scale(1);
+  }
+}
+
+@keyframes bnConveyorWaterPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.84);
+  }
+  68% {
+    opacity: 1;
+    transform: translate3d(0, -1.5px, 0) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes bnConveyorDividerWipe {
+  0% {
+    opacity: 0.2;
+    transform: scaleX(0.32);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes bnConveyorGlareSweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(-110%, 0, 0) skewX(-18deg);
+  }
+  28% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(160%, 0, 0) skewX(-18deg);
+  }
+}
+
+.bn-conveyor-stage {
+  position: relative;
+  overflow: hidden;
+  perspective: 780px;
+  transform-style: preserve-3d;
+}
+
+.bn-conveyor-exit-up {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  pointer-events: none;
+  transform-origin: center top;
+  will-change: transform, opacity, filter;
+  animation: bnConveyorExitUp 0.46s cubic-bezier(0.32, 0, 0.2, 1) forwards;
+}
+
+.bn-conveyor-promote-up {
+  position: relative;
+  z-index: 2;
+  transform-origin: center center;
+  will-change: transform, opacity, filter;
+  animation: bnConveyorPromoteUp 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.bn-conveyor-enter-bottom {
+  position: relative;
+  z-index: 2;
+  transform-origin: center bottom;
+  will-change: transform, opacity, filter;
+  animation: bnConveyorEnterBottom 0.56s cubic-bezier(0.19, 1, 0.22, 1) 0.045s both;
+}
+
+.bn-conveyor-water-pop {
+  will-change: transform, opacity;
+  animation: bnConveyorWaterPop 0.52s cubic-bezier(0.22, 1, 0.36, 1) 0.095s both;
+}
+
+.bn-conveyor-divider-wipe {
+  transform-origin: left center;
+  animation: bnConveyorDividerWipe 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.03s both;
+}
+
+@keyframes bnSpotlightExpand {
+  0% {
+    transform: translate3d(0, 4px, 0) scale(0.985);
+  }
+  62% {
+    transform: translate3d(0, -1px, 0) scale(1.008);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.bn-guide-morph-row {
+  transition:
+    padding 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.36s ease,
+    transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bn-guide-morph-text {
+  transition:
+    font-size 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    line-height 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.32s ease,
+    opacity 0.32s ease;
+}
+
+.bn-guide-spotlight-enter {
+  animation: bnSpotlightExpand 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.bn-conveyor-glare {
+  position: relative;
+  overflow: hidden;
+}
+.bn-conveyor-glare::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  background: linear-gradient(
+    110deg,
+    transparent 10%,
+    color-mix(in srgb, var(--bn-accent) 18%, rgba(255, 255, 255, 0.24)) 50%,
+    transparent 90%
+  );
+  animation: bnConveyorGlareSweep 0.64s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 /* Lumina Left Spatial Crystal Sidebar Rail (Proposal C Desktop/Unfolded Architecture) */
 .bn-lumina-side-rail {
   display: none;

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'brewnote-pwa-v18';
+const CACHE_NAME = 'brewnote-pwa-v19';
 const CORE_ASSETS = [
   './',
   './index.html',

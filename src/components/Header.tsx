@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useBrew } from '../context/BrewContext';
 import { IconBell, IconBellOff, IconCloud, IconDroplet, IconRefresh, IconTent, IconTree } from './Icons';
 import type { DesignEditionId, SimMode, TabId } from '../types';
@@ -109,6 +109,45 @@ export const Header: React.FC = () => {
   const tabs = NAV_TABS_BY_EDITION[edition];
   const s = state.session;
   const totalOut = Math.round(s.doseG * s.ratio);
+  const [isHiddenOnScroll, setIsHiddenOnScroll] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const vp = document.querySelector('.bn-viewport') as HTMLElement | null;
+    let rafId: number | null = null;
+
+    const checkScroll = () => {
+      rafId = null;
+      let top = window.scrollY || document.documentElement.scrollTop || 0;
+      if (vp) {
+        const oy = window.getComputedStyle(vp).overflowY;
+        if ((oy === 'auto' || oy === 'scroll') && vp.scrollHeight > vp.clientHeight + 2) {
+          top = vp.scrollTop;
+        }
+      }
+      const shouldHide = top > 10;
+      setIsHiddenOnScroll((prev) => (prev === shouldHide ? prev : shouldHide));
+    };
+
+    const onScroll = () => {
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(checkScroll);
+      }
+    };
+
+    checkScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    vp?.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onScroll);
+      vp?.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [state.simMode, state.tab, state.brewStep]);
+
+  const headerScrollClass = `bn-auto-hide-header ${isHiddenOnScroll ? 'is-hidden' : ''}`;
 
   const syncTitle =
     syncStatus === 'syncing'
@@ -174,7 +213,7 @@ export const Header: React.FC = () => {
   if (edition === 'atelier') {
     return (
       <header
-        className="sticky top-0 z-30 border-b transition-colors"
+        className={`sticky top-0 z-30 border-b ${headerScrollClass}`}
         style={{
           background: 'var(--bn-header-bg)',
           backdropFilter: 'blur(18px)',
@@ -251,7 +290,7 @@ export const Header: React.FC = () => {
   if (edition === 'kinetic') {
     return (
       <header
-        className="sticky top-0 z-30 border-b-2 transition-colors"
+        className={`sticky top-0 z-30 border-b-2 ${headerScrollClass}`}
         style={{
           background: 'var(--bn-header-bg)',
           borderColor: 'var(--bn-border-strong)'
@@ -314,7 +353,7 @@ export const Header: React.FC = () => {
   if (edition === 'chrono') {
     return (
       <header
-        className="sticky top-0 z-30 border-b transition-colors"
+        className={`sticky top-0 z-30 border-b ${headerScrollClass}`}
         style={{
           background: 'var(--bn-header-bg)',
           borderColor: 'var(--bn-header-border)',
@@ -380,7 +419,7 @@ export const Header: React.FC = () => {
   // =========================================================================
   return (
     <header
-      className="sticky top-0 z-30 border-b transition-colors"
+      className={`sticky top-0 z-30 border-b ${headerScrollClass}`}
       style={{
         background: 'var(--bn-header-bg)',
         backdropFilter: 'blur(32px) saturate(200%)',

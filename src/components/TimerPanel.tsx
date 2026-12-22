@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useBrew } from '../context/BrewContext';
 import { computeDripSchedule, fmtNum, fmtTime, formatGrinderVal } from '../utils/brewCalc';
 import { BotanicalSprigSvg, DripperCarafeSvg, EditionCtaButton } from './EditionUi';
@@ -18,6 +18,119 @@ interface UnifiedTimelineStep {
   isNext: boolean;
   segPct: number;
 }
+
+interface GuideConveyorRowData {
+  id: string;
+  pillText?: string;
+  titleText: string;
+  tipText: string;
+  waterMain: string;
+  waterSub: string;
+  emphasized: boolean;
+  tone: 'accent' | 'warn' | 'sage' | 'muted';
+  pulsePill?: boolean;
+  spotlightBox?: boolean;
+}
+
+const renderGuideConveyorRow = (
+  row: GuideConveyorRowData,
+  animateWaterPop = false,
+  animateSpotlight = false
+) => {
+  const toneColor =
+    row.tone === 'sage'
+      ? 'var(--bn-sage)'
+      : row.tone === 'warn'
+        ? 'var(--bn-warn)'
+        : row.tone === 'accent'
+          ? 'var(--bn-accent)'
+          : 'var(--bn-muted)';
+
+  const pillBg =
+    row.tone === 'sage'
+      ? 'var(--bn-sage-soft)'
+      : row.tone === 'warn'
+        ? 'var(--bn-warn-soft)'
+        : row.emphasized
+          ? 'var(--bn-accent-soft)'
+          : 'var(--bn-surface)';
+
+  return (
+    <div
+      className={`bn-guide-morph-row flex items-start justify-between gap-3 rounded-xl ${
+        row.spotlightBox ? 'px-2.5 py-2 border' : 'px-0 py-0 border border-transparent'
+      } ${animateSpotlight ? 'bn-guide-spotlight-enter' : ''}`}
+      style={
+        row.spotlightBox
+          ? {
+              background:
+                'linear-gradient(135deg, color-mix(in srgb, var(--bn-warn) 13%, transparent), color-mix(in srgb, var(--bn-accent) 10%, transparent))',
+              borderColor: 'color-mix(in srgb, var(--bn-warn) 42%, var(--bn-border))',
+              boxShadow: '0 8px 20px -10px color-mix(in srgb, var(--bn-warn) 38%, transparent)'
+            }
+          : undefined
+      }
+    >
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {row.pillText && (
+            <span
+              className={`bn-guide-morph-text font-extrabold rounded-full tabular ${
+                row.emphasized ? 'text-[11px] px-2 py-0.5' : 'text-[10px] px-1.5 py-0.5'
+              } ${row.pulsePill ? 'animate-pulse' : ''}`}
+              style={{
+                background: pillBg,
+                color: toneColor
+              }}
+            >
+              {row.pillText}
+            </span>
+          )}
+          <span
+            className={`bn-guide-morph-text ${
+              row.emphasized ? 'text-[13px] sm:text-sm font-extrabold' : 'text-[11px] font-semibold truncate'
+            }`}
+            style={{ color: toneColor }}
+          >
+            {row.titleText}
+          </span>
+        </div>
+        <div
+          className={`bn-guide-morph-text leading-snug break-words ${
+            row.emphasized
+              ? 'text-[14.5px] sm:text-[15.5px] font-extrabold text-[var(--bn-ink)] mt-1'
+              : 'text-xs font-normal text-[var(--bn-muted)] mt-0.5'
+          }`}
+        >
+          {row.tipText}
+        </div>
+      </div>
+      {row.waterMain && (
+        <div className={`shrink-0 text-right tabular pl-1 ${animateWaterPop ? 'bn-conveyor-water-pop' : ''}`}>
+          <div
+            className={`bn-guide-morph-text leading-none ${
+              row.emphasized ? 'text-[17px] sm:text-lg font-black' : 'text-xs font-semibold leading-tight'
+            }`}
+            style={{ color: toneColor }}
+          >
+            {row.waterMain}
+          </div>
+          {row.waterSub && (
+            <div
+              className={`bn-guide-morph-text leading-tight ${
+                row.emphasized
+                  ? 'text-[11px] font-bold text-[var(--bn-muted)] mt-1'
+                  : 'text-[10px] text-[var(--bn-dim)] mt-0.5'
+              }`}
+            >
+              {row.waterSub}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
 
 export const TimerPanel: React.FC = () => {
   const {
@@ -130,8 +243,15 @@ export const TimerPanel: React.FC = () => {
           ? Math.max(0, activeStep.endSec - s.elapsedSec)
           : Math.max(0, activeStep.endSec - activeStep.startSec)
       : 0;
+  const dripSoonThresholdSec = activeStep
+    ? Math.min(10, Math.max(4, activeStep.endSec - activeStep.startSec - 4))
+    : 10;
   const isDripNextSoon = Boolean(
-    isDrip && s.timerRunning && !isDripAllFinished && curDripStepRemainingSec > 0 && curDripStepRemainingSec <= 5
+    isDrip &&
+      hasStarted &&
+      !isDripAllFinished &&
+      curDripStepRemainingSec > 0 &&
+      curDripStepRemainingSec <= dripSoonThresholdSec
   );
 
   const nextEspPhaseIdx =
@@ -149,8 +269,14 @@ export const TimerPanel: React.FC = () => {
           ? 0
           : Math.max(0, targetSec - s.elapsedSec)
         : 0;
+  const espPhaseDurSec = activeEspPhase ? activeEspPhase.endSec - activeEspPhase.startSec : targetSec;
+  const espSoonThresholdSec = espPhaseDurSec <= 12 ? Math.max(3, Math.floor(espPhaseDurSec / 2)) : 10;
   const isEspNextSoon = Boolean(
-    !isDrip && s.timerRunning && !isEspAllFinished && curEspPhaseRemainingSec > 0 && curEspPhaseRemainingSec <= 4
+    !isDrip &&
+      hasStarted &&
+      !isEspAllFinished &&
+      curEspPhaseRemainingSec > 0 &&
+      curEspPhaseRemainingSec <= espSoonThresholdSec
   );
 
   const curRemainingSec = isDrip ? curDripStepRemainingSec : curEspPhaseRemainingSec;
@@ -243,6 +369,264 @@ export const TimerPanel: React.FC = () => {
         ? `다음 ${fmtTime(nextEspPhase.startSec)} · ${nextEspPhase.pressure}`
         : `목표 ${fmtTime(targetSec)} 종료`;
 
+  const hasNextPhaseOrStep = isDrip ? Boolean(nextDripStep) : Boolean(nextEspPhase);
+  const curStageIdx = isAllFinished ? 999 : isDrip ? Math.max(0, activeStepIdx) : Math.max(0, activeEspPhaseIdx);
+  // 다음 단계 전환 10초 전(`곧 전환`)이 켜지면 하단 다음 단계가 메인으로 화면 전환됨
+  const isNextSpotlightActive = Boolean(!isAllFinished && hasNextPhaseOrStep && isNextSoon);
+
+  // 우측 끝 물 용량(현재 단계 / 다음 단계) 표시 데이터
+  const curStepWaterMain = isAllFinished
+    ? totalVolumeNum
+    : isDrip && activeStep
+      ? activeStep.pourG > 0
+        ? `+${activeStep.pourG}g`
+        : '배수 대기'
+      : activeEspPhase
+        ? activeEspPhase.pressure
+        : totalVolumeNum;
+
+  const curStepWaterSub = isAllFinished
+    ? '추출 완료'
+    : isDrip && activeStep
+      ? `누적 ${activeStep.cumWater}g`
+      : `목표 ${totalVolumeNum}`;
+
+  const nextStepStartSec =
+    isDrip && nextDripStep ? nextDripStep.startSec : nextEspPhase ? nextEspPhase.startSec : 0;
+
+  const nextStepTitleLabel =
+    isDrip && nextDripStep
+      ? `${nextDripStepIdx + 1}단계 · ${nextDripStep.label}`
+      : nextEspPhase
+        ? `${nextEspPhaseIdx + 1}구간 · ${nextEspPhase.label}`
+        : '';
+
+  const nextPhaseTip =
+    isDrip && nextDripStep
+      ? nextDripStep.tip || '일정한 속도로 부드럽게 물을 부어주세요'
+      : nextEspPhase
+        ? `${nextEspPhase.pressure} · ${activeRecipe.pressureNote || `${activeMachine.pressureBar} bar 균일 압력 추출`}`
+        : '';
+
+  const nextStepWaterMain =
+    isDrip && nextDripStep
+      ? nextDripStep.pourG > 0
+        ? `+${nextDripStep.pourG}g`
+        : '배수 대기'
+      : nextEspPhase
+        ? nextEspPhase.pressure
+        : null;
+
+  const nextStepWaterSub =
+    isDrip && nextDripStep
+      ? `누적 ${nextDripStep.cumWater}g`
+      : nextEspPhase
+        ? `${fmtTime(nextEspPhase.startSec)} 구간`
+        : null;
+
+  // 단계별 상단(현재 단계) / 하단(다음 단계) 슬롯 구성:
+  // - 평소(시작 전 & 단계 진행 중 종료 10초 전 이전): 상단 현재 단계가 메인 강조(크고 볼드), 하단 다음 단계는 보조 미리보기
+  // - 전환 10초 전(`곧 전환` 표시 시점): 상단 현재 단계는 작게 축소되고, 하단 다음 단계가 메인(크고 볼드 + 스포트라이트)으로 화면 전환
+  // - 실제 다음 단계 시작 시점(00:00 도달): 방금 메인으로 커져 있던 하단 단계가 메인 크기 그대로 상단으로 승격되고, 새 다음 단계가 하단에 미리보기로 진입
+  const curStepDisplayTitle =
+    isDrip && activeStep
+      ? `${activeStepIdx + 1}단계 · ${activeStep.label}`
+      : activeEspPhase
+        ? `${activeEspPhaseIdx + 1}구간 · ${activeEspPhase.label}`
+        : activePhaseHeading;
+
+  const topGuideRow: GuideConveyorRowData = isAllFinished
+    ? {
+        id: 'done',
+        pillText: '추출 완료',
+        titleText: '전체 추출 세션 종료',
+        tipText: activePhaseTip,
+        waterMain: curStepWaterMain,
+        waterSub: curStepWaterSub,
+        emphasized: true,
+        tone: 'sage'
+      }
+    : isNextSpotlightActive
+      ? {
+          id: `step-${curStageIdx}`,
+          titleText: `현재 · ${activePhaseHeading}`,
+          tipText: activePhaseTip,
+          waterMain: curStepWaterMain,
+          waterSub: curStepWaterSub,
+          emphasized: false,
+          tone: 'muted'
+        }
+      : {
+          id: `step-${curStageIdx}`,
+          pillText: !hasStarted
+            ? '첫 단계 준비'
+            : !hasNextPhaseOrStep
+              ? '마지막 단계'
+              : isDrip
+                ? `${curStageIdx + 1}단계 진행 중`
+                : `${curStageIdx + 1}구간 진행 중`,
+          titleText: curStepDisplayTitle,
+          tipText: activePhaseTip,
+          waterMain: curStepWaterMain,
+          waterSub: curStepWaterSub,
+          emphasized: true,
+          tone: !hasNextPhaseOrStep && isNextSoon ? 'warn' : 'accent',
+          pulsePill: !hasNextPhaseOrStep && isNextSoon && s.timerRunning
+        };
+
+  const bottomGuideRow: GuideConveyorRowData | null = isAllFinished
+    ? null
+    : hasNextPhaseOrStep
+      ? {
+          id: `step-${curStageIdx + 1}`,
+          pillText: isNextSpotlightActive
+            ? `곧 전환 · ${fmtTime(curRemainingSec)}`
+            : `다음 ${fmtTime(nextStepStartSec)}`,
+          titleText: nextStepTitleLabel,
+          tipText: nextPhaseTip,
+          waterMain: nextStepWaterMain || '',
+          waterSub: nextStepWaterSub || '',
+          emphasized: isNextSpotlightActive,
+          tone: isNextSpotlightActive ? 'warn' : 'muted',
+          pulsePill: isNextSpotlightActive && s.timerRunning,
+          spotlightBox: isNextSpotlightActive
+        }
+      : timelineItems.length > 1
+        ? {
+            id: 'finish-wait',
+            pillText: isNextSoon ? `곧 종료 · ${fmtTime(curRemainingSec)}` : `종료 ${fmtTime(targetSec)}`,
+            titleText: isDrip ? '드로우다운 & 추출 마무리' : '목표 추출 종료 대기',
+            tipText: '추출이 마무리되면 아래에서 맛 피드백을 기록하세요',
+            waterMain: `총 ${totalVolumeNum}`,
+            waterSub: '목표 추출량',
+            emphasized: false,
+            tone: isNextSoon ? 'warn' : 'muted',
+            pulsePill: isNextSoon && s.timerRunning
+          }
+        : null;
+
+  // 단계 전환(3D 컨베이어) 및 10초 전 곧 전환(스포트라이트 메인 포커스 전환) 애니메이션 상태
+  const stageIdentity = `${activeRecipe.id}:${s.mode}`;
+  const prevIdentityRef = useRef<string>(stageIdentity);
+  const prevStageIdxRef = useRef<number>(curStageIdx);
+  const prevSpotlightRef = useRef<boolean>(isNextSpotlightActive);
+  const prevTopSnapshotRef = useRef<GuideConveyorRowData>(topGuideRow);
+  const conveyorTimerRef = useRef<number | null>(null);
+
+  const [exitingTopRow, setExitingTopRow] = useState<GuideConveyorRowData | null>(null);
+  const [conveyorTick, setConveyorTick] = useState<number>(0);
+  const [spotlightTick, setSpotlightTick] = useState<number>(0);
+  const [conveyorGlaring, setConveyorGlaring] = useState<boolean>(false);
+
+  useLayoutEffect(() => {
+    if (prevIdentityRef.current !== stageIdentity) {
+      prevIdentityRef.current = stageIdentity;
+      prevStageIdxRef.current = curStageIdx;
+      prevSpotlightRef.current = isNextSpotlightActive;
+      prevTopSnapshotRef.current = topGuideRow;
+      if (conveyorTimerRef.current !== null) {
+        window.clearTimeout(conveyorTimerRef.current);
+        conveyorTimerRef.current = null;
+      }
+      setExitingTopRow(null);
+      setConveyorTick(0);
+      setSpotlightTick(0);
+      setConveyorGlaring(false);
+      return;
+    }
+
+    if (curStageIdx > prevStageIdxRef.current) {
+      // 다음 단계 시작(00:00): 직전 상단은 위로 퇴장, 직전 하단(이미 메인 크기)은 그대로 상단으로 승격, 새 다음 단계가 하단 진입
+      setExitingTopRow(prevTopSnapshotRef.current);
+      setConveyorTick((n) => n + 1);
+      setConveyorGlaring(true);
+      if (conveyorTimerRef.current !== null) {
+        window.clearTimeout(conveyorTimerRef.current);
+      }
+      conveyorTimerRef.current = window.setTimeout(() => {
+        conveyorTimerRef.current = null;
+        setExitingTopRow(null);
+        setConveyorGlaring(false);
+      }, 620);
+    } else if (curStageIdx < prevStageIdxRef.current) {
+      // 초기화(Reset) 시 즉시 정돈
+      if (conveyorTimerRef.current !== null) {
+        window.clearTimeout(conveyorTimerRef.current);
+        conveyorTimerRef.current = null;
+      }
+      setExitingTopRow(null);
+      setConveyorTick(0);
+      setSpotlightTick(0);
+      setConveyorGlaring(false);
+    } else if (!prevSpotlightRef.current && isNextSpotlightActive) {
+      // 종료 10초 전(`곧 전환`) 진입 시: 하단 다음 단계가 메인으로 부각되며 글레어 & 탄성 팝 실행
+      setSpotlightTick((n) => n + 1);
+      setConveyorGlaring(true);
+      if (conveyorTimerRef.current !== null) {
+        window.clearTimeout(conveyorTimerRef.current);
+      }
+      conveyorTimerRef.current = window.setTimeout(() => {
+        conveyorTimerRef.current = null;
+        setConveyorGlaring(false);
+      }, 620);
+    }
+
+    prevStageIdxRef.current = curStageIdx;
+    prevSpotlightRef.current = isNextSpotlightActive;
+    prevTopSnapshotRef.current = topGuideRow;
+  }, [stageIdentity, curStageIdx, isNextSpotlightActive, topGuideRow]);
+
+  useEffect(() => {
+    return () => {
+      if (conveyorTimerRef.current !== null) {
+        window.clearTimeout(conveyorTimerRef.current);
+      }
+    };
+  }, []);
+
+  const isAnimatingStepShift = conveyorTick > 0 && exitingTopRow !== null;
+
+  // 2번 브루잉 방법 가이드 영역 (평소 현재 단계 메인 -> 10초 전 곧 전환 시 다음 단계 메인 모핑 -> 단계 전환 시 3D 컨베이어 승격)
+  const brewingMethodContent = (
+    <div className="bn-conveyor-stage">
+      {exitingTopRow && (
+        <div key={`exit-${conveyorTick}`} aria-hidden="true" className="bn-conveyor-exit-up">
+          {renderGuideConveyorRow(exitingTopRow, false, false)}
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <div
+          key={`top-${topGuideRow.id}-${conveyorTick}`}
+          className={conveyorTick > 0 ? 'bn-conveyor-promote-up' : undefined}
+        >
+          {renderGuideConveyorRow(topGuideRow, conveyorTick > 0 && topGuideRow.emphasized, false)}
+        </div>
+
+        {bottomGuideRow && (
+          <>
+            <div
+              key={`div-${conveyorTick}`}
+              className={`border-t ${conveyorTick > 0 ? 'bn-conveyor-divider-wipe' : ''}`}
+              style={{ borderColor: 'var(--bn-border)' }}
+            />
+            <div
+              key={`bot-${bottomGuideRow.id}-${conveyorTick}`}
+              className={conveyorTick > 0 ? 'bn-conveyor-enter-bottom' : undefined}
+            >
+              {renderGuideConveyorRow(
+                bottomGuideRow,
+                (conveyorTick > 0 && bottomGuideRow.emphasized) ||
+                  (spotlightTick > 0 && isNextSpotlightActive),
+                spotlightTick > 0 && isNextSpotlightActive
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+
   const startBtnLabel = s.timerRunning
     ? '일시정지'
     : s.elapsedSec > 0 && !s.timerFinished
@@ -264,7 +648,7 @@ export const TimerPanel: React.FC = () => {
   // Header status badges (Wake Lock + Sound)
   const statusPills = (
     <div className="flex items-center gap-1.5 shrink-0">
-      {s.timerRunning && (wakeLockActive || wakeLockSupported) && (
+      {(wakeLockActive || (s.timerRunning && wakeLockSupported)) && (
         <span
           className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-1 rounded-full border"
           style={{
@@ -272,7 +656,7 @@ export const TimerPanel: React.FC = () => {
             background: 'var(--bn-sage-soft)',
             color: 'var(--bn-sage)'
           }}
-          title="추출 중 화면 켜짐 유지"
+          title="추출·기록 단계 화면 켜짐 유지 중"
         >
           <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: 'var(--bn-sage)' }} />
           <span>화면 켜짐</span>
@@ -499,7 +883,7 @@ export const TimerPanel: React.FC = () => {
 
   // =========================================================================
   // LAYOUT 1: LUMINA IRIDESCENCE (DEFAULT — PROPOSAL C)
-  // Circular Prism Dial Ring + Live Pour Curve Graph + Floating Step Cards + Halo Rim CTA
+  // Circular Prism Dial Ring + Brewing Method Preview Card + Floating Step Cards + Halo Rim CTA
   // =========================================================================
   if (edition === 'lumina') {
     const ringR = 78;
@@ -508,53 +892,9 @@ export const TimerPanel: React.FC = () => {
     const totalTickCount = 48;
     const litTicks = Math.round(progress * totalTickCount);
 
-    // Build smooth SVG Live Pour Curve path (260 x 62 coordinate space)
-    const graphW = 260;
-    const graphH = 56;
-    const padX = 8;
-    const padY = 8;
-    const pts: Array<{ x: number; y: number }> = [{ x: padX, y: padY + graphH }];
-    if (timelineItems.length > 0) {
-      timelineItems.forEach((it) => {
-        const rx = Math.min(1, it.endSec / Math.max(1, targetSec));
-        pts.push({
-          x: +(padX + rx * graphW).toFixed(1),
-          y: +(padY + graphH * (1 - it.cumRatio * 0.88)).toFixed(1)
-        });
-      });
-    } else {
-      pts.push({ x: padX + graphW, y: padY + 8 });
-    }
-    let linePath = `M ${pts[0].x} ${pts[0].y}`;
-    for (let i = 1; i < pts.length; i++) {
-      const prev = pts[i - 1];
-      const cur = pts[i];
-      const cx = +((prev.x + cur.x) / 2).toFixed(1);
-      linePath += ` C ${cx} ${prev.y}, ${cx} ${cur.y}, ${cur.x} ${cur.y}`;
-    }
-    const areaPath = `${linePath} L ${pts[pts.length - 1].x} ${padY + graphH} L ${padX} ${padY + graphH} Z`;
-    const cursorX = +(padX + progress * graphW).toFixed(1);
-    // Interpolate Y on piecewise segments for live prism cursor dot
-    const cursorRatio = (() => {
-      if (timelineItems.length === 0) return progress * 0.88;
-      let prevEnd = 0;
-      let prevCum = 0;
-      for (const it of timelineItems) {
-        if (s.elapsedSec <= it.endSec) {
-          const span = Math.max(1, it.endSec - prevEnd);
-          const t = Math.min(1, Math.max(0, (s.elapsedSec - prevEnd) / span));
-          return (prevCum + t * (it.cumRatio - prevCum)) * 0.88;
-        }
-        prevEnd = it.endSec;
-        prevCum = it.cumRatio;
-      }
-      return 0.88;
-    })();
-    const cursorY = +(padY + graphH * (1 - cursorRatio)).toFixed(1);
-
     return (
       <div className="space-y-2.5 min-w-0 max-w-full">
-        <section id="step6-timer-card" className="bn-card p-4 sm:p-5 space-y-4 min-w-0 max-w-full">
+        <section id="step6-timer-card" className="bn-card p-4 sm:p-5 space-y-3.5 min-w-0 max-w-full">
           {/* Header */}
           <div className="flex items-start justify-between gap-2 min-w-0">
             <div className="min-w-0 flex-1">
@@ -576,10 +916,10 @@ export const TimerPanel: React.FC = () => {
             {statusPills}
           </div>
 
-          {/* Centerpiece: Circular Iridescent Prism Chrono Ring + Live Pour Graph */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-center">
-            {/* Circular Prism Chrono Dial (Matches Proposal C Desktop & Fold Cover Mockup) */}
-            <div className="lg:col-span-6 flex flex-col items-center justify-center py-1">
+          {/* Centerpiece: Circular Iridescent Prism Chrono Ring + Brewing Method Guide Card */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+            {/* Circular Prism Chrono Dial */}
+            <div className="lg:col-span-5 flex flex-col items-center justify-center py-0.5">
               <div className="relative w-[206px] h-[206px] flex items-center justify-center">
                 {/* Ambient Prism Halo Glow Behind Ring */}
                 <div
@@ -680,64 +1020,20 @@ export const TimerPanel: React.FC = () => {
               </div>
             </div>
 
-            {/* Live Pour Graph + Next Step & Current Tip Card (Matches Proposal C Fold Phone Screen) */}
+            {/* 2번: 브루잉 방법 가이드 카드 (Live Pour Graph 제거로 공간 확보 + 3D 컨베이어 단계 전환 & 우측 끝 물 용량) */}
             <div
-              className="lg:col-span-6 rounded-2xl p-3.5 border space-y-2.5"
+              className={`lg:col-span-7 rounded-2xl px-3.5 py-3 border transition-all duration-300 ${
+                conveyorGlaring ? 'bn-conveyor-glare' : ''
+              }`}
               style={{
                 background: 'var(--bn-subcard)',
-                borderColor: 'var(--bn-border-strong)'
+                borderColor: isAnimatingStepShift || hasStarted ? 'var(--bn-accent-border)' : 'var(--bn-border-strong)',
+                boxShadow: isAnimatingStepShift
+                  ? '0 12px 28px -10px color-mix(in srgb, var(--bn-accent) 42%, transparent)'
+                  : undefined
               }}
             >
-              <div className="flex items-center justify-between gap-2 tabular">
-                <span className="text-xs font-extrabold text-[var(--bn-ink)]">Live Pour Graph</span>
-                <span
-                  className="text-xs font-extrabold px-2 py-0.5 rounded-full"
-                  style={{
-                    background: 'var(--bn-accent-soft)',
-                    color: isNextSoon ? 'var(--bn-warn)' : 'var(--bn-accent)'
-                  }}
-                >
-                  {isNextSoon ? `곧 전환 (${fmtTime(curRemainingSec)})` : nextStartHeadline}
-                </span>
-              </div>
-
-              <svg viewBox="0 0 276 72" className="w-full h-[74px] overflow-visible">
-                <defs>
-                  <linearGradient id="bnLuminaCurveFill" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#4f46e5" stopOpacity="0.28" />
-                    <stop offset="100%" stopColor="#ec4899" stopOpacity="0.1" />
-                  </linearGradient>
-                  <linearGradient id="bnLuminaCurveStroke" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#06b6d4" />
-                    <stop offset="50%" stopColor="#4f46e5" />
-                    <stop offset="100%" stopColor="#ec4899" />
-                  </linearGradient>
-                </defs>
-                <line x1="8" y1="64" x2="268" y2="64" stroke="var(--bn-border)" strokeWidth="1" />
-                <path d={areaPath} fill="url(#bnLuminaCurveFill)" />
-                <path d={linePath} fill="none" stroke="url(#bnLuminaCurveStroke)" strokeWidth="2.4" strokeLinecap="round" />
-                {/* Live Tracking Vertical Cursor & Prism Bead */}
-                <line
-                  x1={cursorX}
-                  y1="8"
-                  x2={cursorX}
-                  y2="64"
-                  stroke="#6366f1"
-                  strokeWidth="1"
-                  strokeDasharray="2 2"
-                  opacity="0.65"
-                />
-                <circle cx={cursorX} cy={cursorY} r="4.5" fill="#ffffff" stroke="#ec4899" strokeWidth="2.2" />
-              </svg>
-
-              <div className="pt-1.5 border-t" style={{ borderColor: 'var(--bn-border)' }}>
-                <div className="text-[11.5px] font-extrabold" style={{ color: 'var(--bn-accent)' }}>
-                  {activePhaseHeading}
-                </div>
-                <div className="text-xs sm:text-[13px] font-semibold text-[var(--bn-ink)] leading-snug mt-0.5">
-                  {activePhaseTip}
-                </div>
-              </div>
+              {brewingMethodContent}
             </div>
           </div>
 
@@ -896,27 +1192,20 @@ export const TimerPanel: React.FC = () => {
 
               {/* Lower-Left Editorial Dripper Line-Art Sketch + Active Pouring Instruction */}
               <div
-                className="pt-3 border-t flex items-center gap-3"
+                className="pt-3 border-t flex items-start gap-3"
                 style={{ borderColor: 'var(--bn-border)' }}
               >
                 <div
-                  className="w-14 h-16 rounded-[4px] border flex items-center justify-center shrink-0"
+                  className="w-12 h-14 rounded-[4px] border flex items-center justify-center shrink-0 mt-0.5"
                   style={{
                     background: 'var(--bn-surface)',
                     borderColor: 'var(--bn-border)',
                     color: 'var(--bn-ink)'
                   }}
                 >
-                  <DripperCarafeSvg className="w-10 h-12" />
+                  <DripperCarafeSvg className="w-9 h-11" />
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--bn-accent)' }}>
-                    {activePhaseHeading}
-                  </div>
-                  <div className="text-xs sm:text-[13px] text-[var(--bn-ink)] leading-relaxed mt-0.5">
-                    {activePhaseTip}
-                  </div>
-                </div>
+                <div className="min-w-0 flex-1">{brewingMethodContent}</div>
               </div>
             </div>
 
@@ -1232,16 +1521,13 @@ export const TimerPanel: React.FC = () => {
 
               {/* Current Active Pouring Tip Strip */}
               <div
-                className="rounded-2xl px-3.5 py-2 border text-xs"
+                className="rounded-2xl px-3.5 py-2.5 border"
                 style={{
                   background: 'var(--bn-accent-soft)',
                   borderColor: 'var(--bn-accent-border)'
                 }}
               >
-                <span className="font-extrabold" style={{ color: 'var(--bn-accent)' }}>
-                  {nextStartHeadline}
-                </span>{' '}
-                · <span className="font-semibold text-[var(--bn-ink)]">{activePhaseTip}</span>
+                {brewingMethodContent}
               </div>
 
               {/* 3-Column Equipment Mini-Bento (Dripper Sketch | 93°C Wave | Grinder Clicks — Proposal B 1:1) */}
@@ -1394,13 +1680,10 @@ export const TimerPanel: React.FC = () => {
               </div>
 
               <div
-                className="pt-2 border-t flex items-center justify-between gap-2 text-xs"
+                className="pt-2.5 border-t"
                 style={{ borderColor: 'var(--bn-border)' }}
               >
-                <span className="text-[var(--bn-ink)] font-semibold truncate">{activePhaseTip}</span>
-                <span className="font-mono font-bold shrink-0" style={{ color: 'var(--bn-gold, #e2b979)' }}>
-                  {currentVolumeNum} / {totalVolumeNum}
-                </span>
+                {brewingMethodContent}
               </div>
             </div>
 
@@ -1544,16 +1827,10 @@ export const TimerPanel: React.FC = () => {
 
         {/* Row 3: Active Orthogonal Instruction Strip */}
         <div
-          className="px-3.5 py-2 border-b-2 flex items-center gap-2 text-xs"
+          className="px-3.5 py-2.5 border-b-2"
           style={{ borderColor: 'var(--bn-border-strong)' }}
         >
-          <span
-            className="px-1.5 py-0.5 text-[10px] font-mono font-black uppercase shrink-0"
-            style={{ background: '#b8f33b', color: '#0a0c10' }}
-          >
-            {isAllFinished ? 'DONE' : 'LIVE'}
-          </span>
-          <span className="font-bold text-[var(--bn-ink)] truncate">{activePhaseTip}</span>
+          {brewingMethodContent}
         </div>
 
         {/* Row 4: Flush Acid-Matcha Wipe Step Grid */}

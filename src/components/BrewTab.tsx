@@ -241,21 +241,26 @@ export const BrewTab: React.FC = () => {
     const el = document.getElementById('step6-timer-card');
     if (!el) return;
     const headerEl = document.querySelector('.bn-viewport > header') as HTMLElement | null;
-    const headerH = headerEl ? headerEl.getBoundingClientRect().height : 60;
-    const topGap = 6;
+    const headerH = headerEl ? headerEl.offsetHeight : 60;
+    const topGap = 8;
     const vp = document.querySelector('.bn-viewport') as HTMLElement | null;
     if (vp) {
       const vpOverflow = window.getComputedStyle(vp).overflowY;
       if (vpOverflow === 'auto' || vpOverflow === 'scroll') {
         const vpRect = vp.getBoundingClientRect();
         const elRect = el.getBoundingClientRect();
-        const targetTop = Math.max(0, vp.scrollTop + (elRect.top - vpRect.top) - headerH - topGap);
+        const rawTarget = Math.max(0, vp.scrollTop + (elRect.top - vpRect.top) - topGap);
+        const maxScroll = Math.max(0, vp.scrollHeight - vp.clientHeight);
+        // 스크롤 이동 후 top > 10이면 상단 헤더가 자동으로 숨겨지므로 불필요한 상단 공백 없이 정렬
+        const targetTop = Math.min(rawTarget, maxScroll) > 10 ? rawTarget : Math.max(0, rawTarget - headerH);
         vp.scrollTo({ top: targetTop, behavior });
         return;
       }
     }
     const elRect = el.getBoundingClientRect();
-    const targetTop = Math.max(0, window.scrollY + elRect.top - headerH - topGap);
+    const rawTarget = Math.max(0, window.scrollY + elRect.top - topGap);
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const targetTop = Math.min(rawTarget, maxScroll) > 10 ? rawTarget : Math.max(0, rawTarget - headerH);
     window.scrollTo({ top: targetTop, behavior });
   };
 

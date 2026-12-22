@@ -26,7 +26,7 @@ export const DESIGN_EDITIONS: DesignEditionMeta[] = [
     name: "루미나 프리즘",
     enName: "Lumina Iridescence",
     badge: "기본 · 스페이셜 크리스탈",
-    desc: "원형 프리즘 발광 다이얼 + 실시간 푸어 그래프(Live Pour Graph) + 좌측 스페이셜 독 & 할로 림 필 CTA",
+    desc: "원형 프리즘 발광 다이얼 + 다음 단계 미리보기 브루잉 가이드 + 좌측 스페이셜 독 & 할로 림 필 CTA",
     navStyle: "중앙 크리스탈 필 + 사이드 독",
     ctaStyle: "프리즘 할로 림 화이트 필",
     swatches: ["#F4F5FB", "#EAEAF7", "#111326", "#4F46E5", "#EC4899"]

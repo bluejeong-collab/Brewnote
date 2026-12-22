@@ -46,6 +46,7 @@ import {
   uploadPhotoToGooglePhotos
 } from '../utils/googlePhotos';
 import { normalizeHex } from '../utils/color';
+import { useFoldViewport } from '../utils/foldViewport';
 import {
   WAKE_LOCK_MAX_MS,
   getWakeLockActive,
@@ -556,6 +557,13 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [mobileTimerOpen, setMobileTimerOpen] = useState(false);
   const [wakeLockActive, setWakeLockActive] = useState<boolean>(() => getWakeLockActive());
   const wakeLockSupported = useMemo(() => isWakeLockSupported(), []);
+  const { isUnfoldedLayout } = useFoldViewport(state.simMode);
+  const isExtractionStageActive =
+    state.tab === 'brew' && (isUnfoldedLayout ? (state.brewStep || 1) >= 5 : state.brewStep === 6);
+  const shouldKeepScreenAwake = isExtractionStageActive || state.session.timerRunning;
+  const shouldKeepAwakeRef = useRef<boolean>(shouldKeepScreenAwake);
+  shouldKeepAwakeRef.current = shouldKeepScreenAwake;
+  const wakeLockExpiredRef = useRef<boolean>(false);
   const [uploadingPhotoLogId, setUploadingPhotoLogId] = useState<string | null>(null);
   const sessionHighResPhotoRef = useRef<string | undefined>(undefined);
 
@@ -824,6 +832,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const unsub = subscribeWakeLock(setWakeLockActive);
     const unsubTimeout = subscribeWakeLockTimeout(() => {
+      wakeLockExpiredRef.current = true;
       const prev = stateRef.current;
       if (prev.session.timerRunning) {
         const nextState: AppState = {
@@ -840,28 +849,51 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
       showToast('화면 켜짐 유지가 최대 30분 경과로 자동 해제되었습니다');
     });
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible' && stateRef.current.session.timerRunning) {
+      if (document.visibilityState === 'visible' && shouldKeepAwakeRef.current && !wakeLockExpiredRef.current) {
         void requestScreenWakeLock({ resetTimeout: false });
-      } else if (!stateRef.current.session.timerRunning) {
+      } else if (!shouldKeepAwakeRef.current) {
         void releaseScreenWakeLock();
       }
     };
+    const handleUserInteraction = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        shouldKeepAwakeRef.current &&
+        !wakeLockExpiredRef.current &&
+        !getWakeLockActive()
+      ) {
+        void requestScreenWakeLock({ resetTimeout: false });
+      }
+    };
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pointerdown', handleUserInteraction, { passive: true });
+    window.addEventListener('keydown', handleUserInteraction);
     return () => {
       unsub();
       unsubTimeout();
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pointerdown', handleUserInteraction);
+      window.removeEventListener('keydown', handleUserInteraction);
       void releaseScreenWakeLock();
     };
   }, [showToast]);
 
-  // Timer interval + Wake Lock + Step Audio (Auto-releases Wake Lock on extraction end OR 30-min max cap)
+  // 추출·기록 단계(06단계) 진입 시 화면 켜짐 유지 활성화, 다른 단계/탭으로 이탈 시 자동 해제
   useEffect(() => {
-    if (!state.session.timerRunning) {
+    if (!shouldKeepScreenAwake) {
+      wakeLockExpiredRef.current = false;
       void releaseScreenWakeLock();
       return;
     }
-    void requestScreenWakeLock({ resetTimeout: false });
+    wakeLockExpiredRef.current = false;
+    void requestScreenWakeLock({ resetTimeout: true });
+  }, [shouldKeepScreenAwake]);
+
+  // Timer interval + Step Audio (Wake Lock stays active as long as user remains on extraction/record stage, up to 30-min cap)
+  useEffect(() => {
+    if (!state.session.timerRunning) {
+      return;
+    }
     const maxSecCap = Math.floor(WAKE_LOCK_MAX_MS / 1000);
     const id = window.setInterval(() => {
       const prev = stateRef.current;
@@ -903,11 +935,10 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      if (autoCompleteNow) {
+      if (autoCompleteNow && hitMaxThirtyMin) {
+        wakeLockExpiredRef.current = true;
         void releaseScreenWakeLock();
-        if (hitMaxThirtyMin) {
-          showToast('화면 켜짐 유지가 최대 30분 경과로 자동 해제되었습니다');
-        }
+        showToast('화면 켜짐 유지가 최대 30분 경과로 자동 해제되었습니다');
       }
 
       const nextState: AppState = {
@@ -925,7 +956,6 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return () => {
       window.clearInterval(id);
-      void releaseScreenWakeLock();
     };
   }, [state.session.timerRunning, showToast]);
 
@@ -1704,7 +1734,6 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const draft = structuredClone(stateRef.current);
       if (draft.session.timerRunning) {
         draft.session.timerRunning = false;
-        void releaseScreenWakeLock();
         stateRef.current = draft;
         setState(draft);
         return;
@@ -1716,6 +1745,7 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
         lastBeepStepRef.current = -1;
       }
       draft.session.timerRunning = true;
+      wakeLockExpiredRef.current = false;
       void requestScreenWakeLock({ resetTimeout: true });
       playChime(660, 0.12, draft.soundOn);
       stateRef.current = draft;
@@ -1723,7 +1753,6 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
 
     resetTimer: () => {
-      void releaseScreenWakeLock();
       lastBeepStepRef.current = -1;
       const prev = stateRef.current;
       const nextState: AppState = {
@@ -1755,7 +1784,6 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
 
     finishBrew: () => {
-      void releaseScreenWakeLock();
       playChime(880, 0.18, stateRef.current.soundOn);
       lastBeepStepRef.current = -1;
       updateState((d) => {
