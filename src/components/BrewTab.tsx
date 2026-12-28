@@ -2796,7 +2796,7 @@ export const BrewTab: React.FC = () => {
           {expandedStepSummaryGrid}
         </div>
       ) : (
-        /* LUMINA (DEFAULT) & BOTANICAL: Floating Segmented Pill Command Stepper */
+        /* LUMINA (DEFAULT), PUCK & BROTH: Floating Segmented Pill Command Stepper */
         <div className="bn-card p-2.5 sm:p-3">
           <div className="grid grid-cols-6 gap-1 p-1 rounded-2xl border" style={{ background: 'var(--bn-subcard)', borderColor: 'var(--bn-border)' }}>
             {STEP_META.map((item) => {

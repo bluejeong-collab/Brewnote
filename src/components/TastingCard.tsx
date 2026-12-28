@@ -170,25 +170,16 @@ export const TastingCard: React.FC = () => {
         </div>
       )}
 
-      {/* 5 Sensory Wide Inline Touch/Swipe Gauge Controls — Hairline Divider Rows + Liquid Glass Keys */}
+      {/* 5 Sensory Wide Inline Touch Gauge Controls — Hairline Divider Rows + Liquid Glass Keys */}
       <div className="bn-subcard space-y-2">
         <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
           <span className="font-semibold text-[#d6d6de] shrink-0">향미 밸런스 평가</span>
-          <span className="text-[11px] text-[#8e8e98]">터치 · 좌우 드래그 (1 약함 ~ 5 강함)</span>
+          <span className="text-[11px] text-[#8e8e98]">터치해서 선택 (1 약함 ~ 5 강함)</span>
         </div>
 
         <div className="divide-y border-b" style={{ borderColor: 'var(--bn-border)' }}>
           {SENSORY_ITEMS.map((item) => {
             const curVal = s.sensory[item.key] || 3;
-            const updateFromPointer = (e: React.PointerEvent<HTMLDivElement>) => {
-              const rect = e.currentTarget.getBoundingClientRect();
-              if (rect.width <= 0) return;
-              const ratio = Math.max(0, Math.min(0.999, (e.clientX - rect.left) / rect.width));
-              const nextLv = Math.min(5, Math.max(1, Math.floor(ratio * 5) + 1));
-              if (nextLv !== curVal) {
-                setSensory(item.key, nextLv);
-              }
-            };
 
             return (
               <div
@@ -212,21 +203,8 @@ export const TastingCard: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Wide 5-Segment Liquid Glass Touch & Drag Keys */}
-                <div
-                  className="flex-1 grid grid-cols-5 gap-1.5 touch-pan-y cursor-pointer"
-                  onPointerDown={(e) => {
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    updateFromPointer(e);
-                  }}
-                  onPointerMove={(e) => {
-                    if (e.buttons === 1 || e.pointerType === 'touch') {
-                      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                        updateFromPointer(e);
-                      }
-                    }
-                  }}
-                >
+                {/* Wide 5-Segment Liquid Glass Tap Keys (scroll-safe onClick only) */}
+                <div className="flex-1 grid grid-cols-5 gap-1.5">
                   {[1, 2, 3, 4, 5].map((lv) => {
                     const isFilled = lv <= curVal;
                     const isCurrent = lv === curVal;

@@ -10,7 +10,8 @@ import { LogsTab } from './components/LogsTab';
 import { SettingsTab } from './components/SettingsTab';
 import { Modals } from './components/Modals';
 import { IconBook, IconCoffee, IconHistory, IconSettings, IconSliders } from './components/Icons';
-import { computeCustomAccentTokens } from './utils/color';
+import { computeCustomAccentTokens, normalizeHex } from './utils/color';
+import { DEFAULT_BROTH_LIQUID_COLOR } from './data/defaults';
 import { useFoldViewport } from './utils/foldViewport';
 import { applyDevicePairingCode, extractPairingCodeFromInput } from './utils/gistSync';
 
@@ -55,7 +56,7 @@ const AppShell: React.FC = () => {
   const themeMode = state.themeMode || 'system';
   const resolvedTheme: 'dark' | 'light' =
     themeMode === 'system'
-      ? edition === 'chrono'
+      ? edition === 'chrono' || edition === 'broth'
         ? 'dark'
         : systemDark
           ? 'dark'
@@ -72,16 +73,18 @@ const AppShell: React.FC = () => {
     const lightBgByEdition: Record<DesignEditionId, string> = {
       lumina: '#eff0fa',
       atelier: '#f4efe6',
-      botanical: '#ecf3ef',
       chrono: '#e5e8ee',
-      kinetic: '#f6f7fb'
+      kinetic: '#f6f7fb',
+      puck: '#e4e7ec',
+      broth: '#ede5da'
     };
     const darkBgByEdition: Record<DesignEditionId, string> = {
       lumina: '#0b0d1b',
       atelier: '#16120f',
-      botanical: '#0c1713',
       chrono: '#0a0b0e',
-      kinetic: '#090b10'
+      kinetic: '#090b10',
+      puck: '#1c1f26',
+      broth: '#120f0d'
     };
     const bgHex =
       resolvedTheme === 'light'
@@ -202,8 +205,10 @@ const AppShell: React.FC = () => {
     }
   }, [setModal]);
 
-  const customStyle: React.CSSProperties | undefined =
-    !state.campingMode && !state.christmasMode && state.accent === 'custom'
+  const liqHex = normalizeHex(state.brothLiquidColor) || DEFAULT_BROTH_LIQUID_COLOR;
+  const customStyle: React.CSSProperties = {
+    '--liq-base': liqHex,
+    ...(!state.campingMode && !state.christmasMode && state.accent === 'custom'
       ? (() => {
           const t = computeCustomAccentTokens(state.customAccentHex);
           return {
@@ -212,9 +217,10 @@ const AppShell: React.FC = () => {
             '--bn-accent-soft-hover': t.soft,
             '--bn-accent-border': t.border,
             '--bn-accent-fg': t.fg
-          } as React.CSSProperties;
+          };
         })()
-      : undefined;
+      : {})
+  } as React.CSSProperties;
 
   const shellClasses = [
     'bn-shell',

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { useBrew } from '../context/BrewContext';
-import { ACCENT_PRESETS, DESIGN_EDITIONS } from '../data/defaults';
+import { ACCENT_PRESETS, BROTH_LIQUID_PRESETS, DEFAULT_BROTH_LIQUID_COLOR, DESIGN_EDITIONS } from '../data/defaults';
 import { computeCustomAccentTokens, normalizeHex } from '../utils/color';
 import {
   FALLBACK_GEMINI_MODELS,
@@ -55,7 +55,7 @@ import {
 import type { SettingsSubTabId, ThemeMode } from '../types';
 
 const SETTINGS_GROUPS: Array<{ id: SettingsSubTabId; label: string; sub: string }> = [
-  { id: 'display', label: '화면 · 테마', sub: '5종 레이아웃 · 다크모드' },
+  { id: 'display', label: '화면 · 테마', sub: '6종 레이아웃 · 다크모드' },
   { id: 'brew', label: '추출 · 장비', sub: '캠핑 · 알림음 · 기본값' },
   { id: 'integrations', label: 'AI · 포토 연동', sub: 'Gemini · 스킬 · 포토' },
   { id: 'sync', label: '동기화 · 백업', sub: '클라우드 · 기기연결' }
@@ -84,6 +84,7 @@ export const SettingsTab: React.FC = () => {
   const {
     state,
     setDesignEdition,
+    setBrothLiquidColor,
     setSettingsSubTab,
     setThemeMode,
     setAccent,
@@ -959,7 +960,7 @@ export const SettingsTab: React.FC = () => {
               </span>
             </div>
             <p className="text-xs sm:text-sm text-[var(--bn-muted)] mt-0.5 leading-relaxed">
-              5종 고유 레이아웃 에디션, 다크/라이트 화면 모드, 시즌 테마 및 포인트 컬러를 한곳에서 설정합니다.
+              6종 고유 레이아웃 에디션, 다크/라이트 화면 모드, 시즌 테마 및 포인트 컬러를 한곳에서 설정합니다.
             </p>
           </div>
 
@@ -1002,9 +1003,7 @@ export const SettingsTab: React.FC = () => {
                   setDesignEdition(ed.id);
                   showToast(`✓ ${ed.name} (${ed.enName}) 에디션이 적용되었습니다`);
                 }}
-                className={`bn-tilt-card p-3.5 text-left transition cursor-pointer flex flex-col justify-between gap-2.5 border min-w-0 ${
-                  ed.id === 'lumina' ? 'col-span-full' : ''
-                }`}
+                className="bn-tilt-card p-3.5 text-left transition cursor-pointer flex flex-col justify-between gap-2.5 border min-w-0"
                 style={{
                   borderRadius:
                     ed.id === 'kinetic'
@@ -1103,7 +1102,71 @@ export const SettingsTab: React.FC = () => {
           })}
         </div>
 
-        {/* Collapsible Optional Season & Custom Color Overrides so 5 Flagship Editions Stay Clean */}
+        {/* Smoked Broth Exclusive: Coffee-Tone Liquid Color Picker */}
+        {(state.designEdition || 'lumina') === 'broth' && (() => {
+          const curLiqHex = normalizeHex(state.brothLiquidColor) || DEFAULT_BROTH_LIQUID_COLOR;
+          const curLiqPreset = BROTH_LIQUID_PRESETS.find((p) => p.hex.toUpperCase() === curLiqHex);
+          return (
+            <div className="bn-subcard p-3.5 space-y-2.5 bn-panel-enter">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-bold text-[var(--bn-ink)]">
+                    브로스 타이머 커피 액체 색상
+                  </div>
+                  <div className="text-[11px] text-[var(--bn-muted)] mt-0.5">
+                    추출 용기에 차오르는 파도·기포·스팀과 강조 색상이 선택한 커피 톤으로 바뀝니다.
+                  </div>
+                </div>
+                <label className="bn-btn-ghost px-3 py-1.5 flex items-center gap-2 cursor-pointer shrink-0">
+                  <span
+                    className="w-5 h-5 rounded-full border shrink-0"
+                    style={{
+                      background: curLiqHex,
+                      borderColor: 'rgba(255,255,255,0.45)',
+                      boxShadow: `0 0 10px ${curLiqHex}66`
+                    }}
+                  />
+                  <span className="text-xs font-bold tabular">
+                    {curLiqPreset ? curLiqPreset.label : curLiqHex}
+                  </span>
+                  <input
+                    type="color"
+                    value={curLiqHex}
+                    onChange={(e) => setBrothLiquidColor(e.target.value)}
+                    className="sr-only"
+                    aria-label="브로스 타이머 액체 색상 직접 선택"
+                  />
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {BROTH_LIQUID_PRESETS.map((preset) => {
+                  const selected = curLiqHex === preset.hex.toUpperCase();
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        setBrothLiquidColor(preset.hex);
+                        showToast(`☕ 브로스 액체 색상이 '${preset.label}'로 변경되었습니다`);
+                      }}
+                      className={`bn-pill px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+                        selected ? 'active' : ''
+                      }`}
+                    >
+                      <span
+                        className="w-3 h-3 rounded-full border shrink-0"
+                        style={{ background: preset.hex, borderColor: 'rgba(255,255,255,0.55)' }}
+                      />
+                      <span>{preset.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Collapsible Optional Season & Custom Color Overrides so 6 Flagship Editions Stay Clean */}
         <div className="pt-2.5 border-t" style={{ borderColor: 'var(--bn-border)' }}>
           <button
             type="button"

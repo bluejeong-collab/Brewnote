@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useBrew } from '../context/BrewContext';
 import type { DesignEditionId } from '../types';
 
@@ -16,9 +16,10 @@ export interface EditionCtaButtonProps extends React.ButtonHTMLAttributes<HTMLBu
  * Renders each of the 5 commercial design editions' authentic cta.gallery button composition:
  * - lumina: Rotating Iridescent Prism Halo Rim + Pure Luminous Pill Interior
  * - atelier: Detached Split-Arrow Capsule (Dark Espresso Pill + Separate Circular Terracotta Badge)
- * - botanical: Forest Emerald Full-Pill + Concentric Honey-Gold Live Pulse Dot
  * - chrono: Machined Anodized Bevel Switch with Physical Lip & Shimmer Sweep
  * - kinetic: Swiss Architectural Ultramarine Block with Hard Offset Shadow & Acid-Matcha Tag
+ * - puck: Tactile 3D Bevel Neumorphic Puck with Orange LED Indicator Dot
+ * - broth: Smoked Glass Liquid Gradient Pill with Warm Specular Rim
  */
 export const EditionCtaButton: React.FC<EditionCtaButtonProps> = ({
   size = 'md',
@@ -111,36 +112,58 @@ export const EditionCtaButton: React.FC<EditionCtaButtonProps> = ({
     );
   }
 
-  // 3. NORDIC BOTANICAL STUDIO — Forest Emerald Full-Pill + Concentric Honey-Gold Pulse Dot
-  if (edition === 'botanical') {
+  // 3A. SOFT PUCK — Tactile 3D Bevel Puck + Orange LED Indicator Dot
+  if (edition === 'puck') {
     return (
       <button
         type="button"
         disabled={disabled}
-        className={`bn-botanical-cta group inline-flex items-center justify-center gap-2.5 rounded-full font-bold tracking-tight cursor-pointer transition-all active:scale-[0.985] disabled:opacity-45 ${padBySize} ${
+        className={`bn-puck-cta group inline-flex items-center justify-center gap-2.5 rounded-2xl font-extrabold tracking-tight cursor-pointer transition-all disabled:opacity-45 ${padBySize} ${
           fullWidth ? 'w-full' : ''
         } ${className}`}
         {...rest}
       >
         <span
           aria-hidden="true"
-          className="relative inline-flex items-center justify-center w-3.5 h-3.5 rounded-full shrink-0"
-          style={{ background: 'rgba(224, 159, 62, 0.28)' }}
+          className="relative inline-flex items-center justify-center w-2.5 h-2.5 rounded-full shrink-0"
         >
           {activePulse && (
             <span
               className="absolute inset-0 rounded-full animate-ping"
-              style={{ background: 'rgba(240, 179, 84, 0.65)' }}
+              style={{ background: 'var(--bn-puck-led, #ff6a2b)', opacity: 0.55 }}
             />
           )}
           <span
             className="w-2 h-2 rounded-full"
             style={{
-              background: '#f3b34c',
-              boxShadow: '0 0 8px rgba(243, 179, 76, 0.95)'
+              background: 'var(--bn-puck-led, #ff6a2b)',
+              boxShadow: '0 0 8px var(--bn-puck-led, #ff6a2b)'
             }}
           />
         </span>
+        <span className="inline-flex items-center gap-1.5">{children}</span>
+      </button>
+    );
+  }
+
+  // 3B. SMOKED BROTH — Smoked Glass Coffee Liquid Gradient Pill
+  if (edition === 'broth') {
+    return (
+      <button
+        type="button"
+        disabled={disabled}
+        className={`bn-broth-cta group inline-flex items-center justify-center gap-2 rounded-2xl font-extrabold tracking-tight cursor-pointer transition-all disabled:opacity-45 ${padBySize} ${
+          fullWidth ? 'w-full' : ''
+        } ${className}`}
+        {...rest}
+      >
+        {activePulse && (
+          <span
+            aria-hidden="true"
+            className="w-2 h-2 rounded-full shrink-0 animate-pulse"
+            style={{ background: '#ffffff', boxShadow: '0 0 8px #ffffff' }}
+          />
+        )}
         <span className="inline-flex items-center gap-1.5">{children}</span>
       </button>
     );
@@ -235,34 +258,66 @@ export const DripperCarafeSvg: React.FC<{ className?: string; strokeColor?: stri
   </svg>
 );
 
-/** Delicate Scandinavian Botanical Leaf Sprig SVG (Proposal B Ring Accent) */
-export const BotanicalSprigSvg: React.FC<{ className?: string; flip?: boolean }> = ({
-  className = 'w-8 h-16',
-  flip = false
-}) => (
-  <svg
-    viewBox="0 0 36 76"
-    fill="none"
-    className={className}
-    style={flip ? { transform: 'scaleX(-1)' } : undefined}
-    aria-hidden="true"
-  >
-    <path
-      d="M28 68C16 54 13 34 22 10"
-      stroke="currentColor"
-      strokeWidth="1.2"
-      strokeLinecap="round"
-      opacity="0.55"
-    />
-    <path
-      d="M18 52c-7-1-11-6-11-11 6 0 11 4 11 11ZM16 37c-7-2-10-7-9-12 6 1 10 5 9 12ZM19 23c-5-3-7-8-5-12 5 2 7 6 5 12ZM20 45c6-3 11-2 13 2-5 3-10 2-13-2ZM19 30c6-3 10-2 12 2-5 3-9 2-12-2Z"
-      stroke="currentColor"
-      strokeWidth="1.05"
-      strokeLinejoin="round"
-      opacity="0.5"
-    />
-  </svg>
-);
+/** React 19 Rolling Counter Clock (ported from kids-time-manager brothTimer.js) */
+export const RollingClock: React.FC<{ value: string; className?: string }> = ({ value, className = '' }) => {
+  const prevRef = useRef<string>(value);
+  const [exiting, setExiting] = useState<Array<{ idx: number; ch: string; seq: number }>>([]);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    const prev = prevRef.current;
+    if (prev === value) return;
+    prevRef.current = value;
+
+    if (prev.length !== value.length) {
+      setExiting([]);
+      return;
+    }
+
+    const nextSeq = ++seqRef.current;
+    const changed: Array<{ idx: number; ch: string; seq: number }> = [];
+    for (let i = 0; i < value.length; i++) {
+      if (value[i] !== prev[i] && value[i] !== ':' && value[i] !== '+') {
+        changed.push({ idx: i, ch: prev[i], seq: nextSeq });
+      }
+    }
+    if (changed.length === 0) return;
+
+    setExiting((cur) => [...cur.filter((x) => !changed.some((c) => c.idx === x.idx)), ...changed]);
+    const t = window.setTimeout(() => {
+      setExiting((cur) => cur.filter((x) => x.seq !== nextSeq));
+    }, 240);
+    return () => window.clearTimeout(t);
+  }, [value]);
+
+  const chars = [...value];
+  return (
+    <span className={`broth-clock-row ${className}`} aria-label={value}>
+      {chars.map((ch, idx) => {
+        if (ch === ':' || ch === '+') {
+          return (
+            <span key={`sep-${idx}`} style={{ margin: '0 1px', opacity: 0.88 }}>
+              {ch}
+            </span>
+          );
+        }
+        const exitChar = exiting.find((x) => x.idx === idx);
+        return (
+          <span key={`slot-${idx}`} className="broth-digit-slot">
+            {exitChar && (
+              <span key={`out-${exitChar.seq}-${exitChar.ch}`} className="broth-digit-out" aria-hidden="true">
+                {exitChar.ch}
+              </span>
+            )}
+            <span key={`in-${ch}`} className={exitChar ? 'broth-digit-in' : undefined}>
+              {ch}
+            </span>
+          </span>
+        );
+      })}
+    </span>
+  );
+};
 
 /**
  * landingfolio.com + styles.refero.design Commercial Masthead Hero Strip for BrewTab
@@ -397,18 +452,52 @@ export const EditionMasthead: React.FC<{
     );
   }
 
-  if (edition === 'botanical') {
+  if (edition === 'puck') {
     return (
       <div className="bn-card px-4 py-3.5 flex items-center justify-between gap-3 flex-wrap">
         <div className="min-w-0 flex-1">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold" style={{ background: 'var(--bn-accent-soft)', color: 'var(--bn-accent)' }}>
-            <span>🌿 NORDIC BREW STUDIO</span>
+          <div className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.14em] text-[var(--bn-muted)]">
+            <span
+              className="w-2 h-2 rounded-full"
+              style={{
+                background: 'var(--bn-puck-led, #ff6a2b)',
+                boxShadow: '0 0 7px var(--bn-puck-led, #ff6a2b)'
+              }}
+            />
+            <span>SOFT PUCK · {roastLevel || 'PRECISION'}</span>
+          </div>
+          <div className="text-base sm:text-lg font-extrabold text-[var(--bn-ink)] truncate mt-0.5">{beanName}</div>
+          <div className="text-xs text-[var(--bn-muted)] truncate tabular">
+            {equipmentName} · {doseG}g → {totalOut}{unit} ({tempC}°C) · {grinderSummary}
+          </div>
+        </div>
+        {!isOnTimerStep && (
+          <button
+            type="button"
+            onClick={onQuickJumpTimer}
+            className="bn-pill px-3.5 py-1.5 text-xs font-bold shrink-0"
+            style={{ color: 'var(--bn-ink)' }}
+          >
+            06 타이머 →
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  if (edition === 'broth') {
+    return (
+      <div className="bn-card px-4 py-3.5 flex items-center justify-between gap-3 flex-wrap">
+        <div className="min-w-0 flex-1">
+          <div
+            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold tracking-wide"
+            style={{ background: 'var(--liq-soft)', color: 'var(--bn-accent)' }}
+          >
+            <span>SMOKED BROTH</span>
             {roastLevel && <span>· {roastLevel}</span>}
           </div>
-          <div className="text-base sm:text-lg font-extrabold text-[var(--bn-ink)] truncate mt-1">
-            {beanName}
-          </div>
-          <div className="text-xs text-[var(--bn-muted)] truncate">
+          <div className="text-base sm:text-lg font-extrabold text-[var(--bn-ink)] truncate mt-1">{beanName}</div>
+          <div className="text-xs text-[var(--bn-muted)] truncate tabular">
             {equipmentName} · {doseG}g → {totalOut}{unit} ({tempC}°C) · {grinderSummary}
           </div>
         </div>
@@ -419,7 +508,7 @@ export const EditionMasthead: React.FC<{
             className="bn-pill px-3.5 py-1.5 text-xs font-bold shrink-0"
             style={{ color: 'var(--bn-accent)', borderColor: 'var(--bn-accent-border)' }}
           >
-            추출 스테이지 →
+            브로스 타이머 →
           </button>
         )}
       </div>

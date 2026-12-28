@@ -1,4 +1,4 @@
-export type DesignEditionId = 'lumina' | 'atelier' | 'botanical' | 'chrono' | 'kinetic';
+export type DesignEditionId = 'lumina' | 'atelier' | 'chrono' | 'kinetic' | 'puck' | 'broth';
 export type AccentPresetId = 'edition' | 'christmas' | 'red' | 'cobalt' | 'steel_cyan' | 'white' | 'bronze' | 'sage' | 'custom';
 export type TabId = 'brew' | 'recipes' | 'gear' | 'logs' | 'settings';
 export type GearSubTabId = 'beans' | 'grinders' | 'machines' | 'drippers';
@@ -265,6 +265,7 @@ export interface BrewSession {
 
 export interface AppState {
   designEdition?: DesignEditionId;
+  brothLiquidColor?: string;
   accent: AccentPresetId;
   customAccentHex: string;
   fontSize: FontSizeMode;

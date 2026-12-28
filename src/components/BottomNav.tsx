@@ -15,11 +15,42 @@ export const BottomNav: React.FC = () => {
   const { state, setTab } = useBrew();
   const edition: DesignEditionId = state.designEdition || 'lumina';
   const isPureEdition = state.accent === 'edition' && !state.campingMode && !state.christmasMode;
+  const activeIdx = Math.max(
+    0,
+    MOBILE_TABS.findIndex((t) => t.id === state.tab)
+  );
+
+  const sliderBg =
+    isPureEdition && edition === 'lumina'
+      ? 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 56%, #ec4899 100%)'
+      : edition === 'chrono'
+        ? 'var(--bn-surface)'
+        : isPureEdition && edition === 'atelier'
+          ? 'var(--bn-ink)'
+          : edition === 'puck'
+            ? 'var(--bn-dock-active-bg)'
+            : 'var(--bn-accent)';
+
+  const sliderShadow =
+    edition === 'chrono'
+      ? 'inset 0 2px 0 0 var(--bn-accent)'
+      : edition === 'kinetic'
+        ? '2px 2px 0px var(--bn-border-strong)'
+        : edition === 'puck'
+          ? undefined
+          : '0 8px 18px -6px color-mix(in srgb, var(--bn-accent) 45%, transparent)';
+
+  const radiusClass =
+    edition === 'kinetic'
+      ? 'rounded-[3px]'
+      : edition === 'chrono'
+        ? 'rounded-[9px]'
+        : 'rounded-full';
 
   return (
     <div className="bn-bottom-nav sticky bottom-2 z-30 px-2.5 pb-1 pt-1 pointer-events-none">
       <nav
-        className={`pointer-events-auto w-full h-[58px] flex items-center justify-around px-1.5 transition-all ${
+        className={`relative pointer-events-auto w-full h-[58px] grid grid-cols-5 items-center px-1.5 transition-all ${
           edition === 'kinetic'
             ? 'rounded-[4px] border-2'
             : edition === 'chrono'
@@ -29,17 +60,28 @@ export const BottomNav: React.FC = () => {
         style={{
           background: 'var(--bn-dock-bg)',
           backdropFilter:
-            edition === 'atelier' || edition === 'chrono' || edition === 'kinetic'
+            edition === 'atelier' || edition === 'chrono' || edition === 'kinetic' || edition === 'puck'
               ? 'none'
               : 'blur(34px) saturate(210%)',
           WebkitBackdropFilter:
-            edition === 'atelier' || edition === 'chrono' || edition === 'kinetic'
+            edition === 'atelier' || edition === 'chrono' || edition === 'kinetic' || edition === 'puck'
               ? 'none'
               : 'blur(34px) saturate(210%)',
           borderColor: edition === 'kinetic' ? 'var(--bn-border-strong)' : 'var(--bn-dock-border)',
           boxShadow: 'var(--bn-dock-shadow)'
         }}
       >
+        {/* Spring Sliding Active Indicator (ported from kids-time-manager dock-slider) */}
+        <div
+          aria-hidden="true"
+          className={`bn-dock-slider ${radiusClass}`}
+          style={{
+            transform: `translateX(${activeIdx * 100}%)`,
+            background: sliderBg,
+            boxShadow: sliderShadow
+          }}
+        />
+
         {MOBILE_TABS.map(({ id, label, atelierLabel, code, Icon }) => {
           const active = state.tab === id;
           const displayLabel = edition === 'atelier' ? atelierLabel : label;
@@ -48,37 +90,17 @@ export const BottomNav: React.FC = () => {
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`relative flex flex-col items-center justify-center gap-0.5 flex-1 h-[44px] cursor-pointer transition-all ${
-                edition === 'kinetic'
-                  ? 'rounded-[3px]'
-                  : edition === 'chrono'
-                    ? 'rounded-[9px]'
-                    : 'rounded-full'
-              }`}
+              className={`relative z-10 flex flex-col items-center justify-center gap-0.5 h-[44px] cursor-pointer transition-all active:scale-95 ${radiusClass}`}
               style={{
                 color: active
                   ? edition === 'chrono'
                     ? 'var(--bn-accent)'
-                    : isPureEdition && edition === 'atelier'
-                      ? 'var(--bn-bg)'
-                      : '#ffffff'
-                  : 'var(--bn-muted)',
-                background: active
-                  ? isPureEdition && edition === 'lumina'
-                    ? 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 56%, #ec4899 100%)'
-                    : edition === 'chrono'
-                      ? 'var(--bn-surface)'
+                    : edition === 'puck'
+                      ? 'var(--bn-ink)'
                       : isPureEdition && edition === 'atelier'
-                        ? 'var(--bn-ink)'
-                        : 'var(--bn-accent)'
-                  : 'transparent',
-                boxShadow: active
-                  ? edition === 'chrono'
-                    ? 'inset 0 2px 0 0 var(--bn-accent)'
-                    : edition === 'kinetic'
-                      ? '2px 2px 0px var(--bn-border-strong)'
-                      : '0 8px 18px -6px color-mix(in srgb, var(--bn-accent) 45%, transparent)'
-                  : undefined
+                        ? 'var(--bn-bg)'
+                        : '#ffffff'
+                  : 'var(--bn-muted)'
               }}
             >
               {edition === 'kinetic' ? (
@@ -89,6 +111,7 @@ export const BottomNav: React.FC = () => {
               <span className={`text-[10.5px] leading-none mt-0.5 ${active ? 'font-extrabold' : 'font-medium'}`}>
                 {displayLabel}
               </span>
+              {active && edition === 'puck' && <span aria-hidden="true" className="bn-dock-led" />}
             </button>
           );
         })}

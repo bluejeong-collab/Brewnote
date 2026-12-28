@@ -18,13 +18,6 @@ const NAV_TABS_BY_EDITION: Record<DesignEditionId, Array<{ id: TabId; label: str
     { id: 'logs', label: '아카이브', code: 'IV' },
     { id: 'settings', label: '아틀리에 설정', code: 'V' }
   ],
-  botanical: [
-    { id: 'brew', label: '브루잉', code: '01' },
-    { id: 'recipes', label: '레시피', code: '02' },
-    { id: 'gear', label: '원두·장비', code: '03' },
-    { id: 'logs', label: '기록', code: '04' },
-    { id: 'settings', label: '스튜디오 설정', code: '05' }
-  ],
   chrono: [
     { id: 'brew', label: '추출', code: '01' },
     { id: 'recipes', label: '레시피', code: '02' },
@@ -33,6 +26,20 @@ const NAV_TABS_BY_EDITION: Record<DesignEditionId, Array<{ id: TabId; label: str
     { id: 'settings', label: '시스템', code: '05' }
   ],
   kinetic: [
+    { id: 'brew', label: '브루잉', code: '01' },
+    { id: 'recipes', label: '레시피', code: '02' },
+    { id: 'gear', label: '원두·장비', code: '03' },
+    { id: 'logs', label: '기록', code: '04' },
+    { id: 'settings', label: '설정', code: '05' }
+  ],
+  puck: [
+    { id: 'brew', label: '브루잉', code: '01' },
+    { id: 'recipes', label: '레시피', code: '02' },
+    { id: 'gear', label: '원두·장비', code: '03' },
+    { id: 'logs', label: '기록', code: '04' },
+    { id: 'settings', label: '설정', code: '05' }
+  ],
+  broth: [
     { id: 'brew', label: '브루잉', code: '01' },
     { id: 'recipes', label: '레시피', code: '02' },
     { id: 'gear', label: '원두·장비', code: '03' },
@@ -74,19 +81,6 @@ export const FoldPreviewBar: React.FC = () => {
     </div>
   );
 };
-
-/** Botanical Two-Leaf Sprout Icon for Proposal B (Nordic Botanical Studio) */
-const BotanicalLogoSvg: React.FC = () => (
-  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path
-      d="M12 21V11M12 15c-4.5 0-8-3-8-7.5 4.5 0 8 3 8 7.5ZM12 12.5c4.2 0 7.5-2.8 7.5-7-4.2 0-7.5 2.8-7.5 7Z"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
 
 export const Header: React.FC = () => {
   const {
@@ -415,7 +409,7 @@ export const Header: React.FC = () => {
   }
 
   // =========================================================================
-  // EDITION B-2 (BOTANICAL) & EDITION C (LUMINA DEFAULT) — Centered Island / Prism Nav
+  // EDITION C (LUMINA DEFAULT), D (SOFT PUCK), E (SMOKED BROTH) — Centered Island Nav
   // =========================================================================
   return (
     <header
@@ -446,15 +440,34 @@ export const Header: React.FC = () => {
             >
               <IconTree size={13} />
             </span>
-          ) : edition === 'botanical' ? (
+          ) : edition === 'puck' ? (
             <span
               className="w-7 h-7 rounded-full flex items-center justify-center"
               style={{
-                background: 'var(--bn-accent-soft)',
-                color: 'var(--bn-accent)'
+                background: 'var(--bn-surface)',
+                boxShadow: 'var(--bn-puck-raised)',
+                border: '1px solid var(--bn-border)'
               }}
             >
-              <BotanicalLogoSvg />
+              <span
+                className="w-2.5 h-2.5 rounded-full"
+                style={{
+                  background: 'var(--bn-puck-led, #ff6a2b)',
+                  boxShadow: '0 0 8px var(--bn-puck-led, #ff6a2b)'
+                }}
+              />
+            </span>
+          ) : edition === 'broth' ? (
+            <span
+              className="w-7 h-7 rounded-full flex items-center justify-center border"
+              style={{
+                borderColor: 'color-mix(in srgb, var(--liq-top) 50%, transparent)',
+                background: 'var(--liq-soft)',
+                color: 'var(--liq-base)',
+                boxShadow: '0 4px 12px -4px var(--liq-glow)'
+              }}
+            >
+              <IconDroplet size={14} />
             </span>
           ) : (
             <span
@@ -483,12 +496,14 @@ export const Header: React.FC = () => {
         <nav
           className="bn-top-nav items-center gap-0.5 p-1 rounded-full border"
           style={{
-            background: edition === 'botanical' ? 'var(--bn-elevated)' : 'var(--bn-surface)',
-            borderColor: edition === 'botanical' ? 'var(--bn-border)' : 'var(--bn-border-strong)',
+            background: edition === 'puck' ? 'var(--bn-dock-bg)' : 'var(--bn-surface)',
+            borderColor: edition === 'puck' ? 'var(--bn-border)' : 'var(--bn-border-strong)',
             boxShadow:
-              edition === 'botanical'
-                ? '0 10px 24px -12px rgba(17, 58, 40, 0.16)'
-                : '0 8px 22px -10px rgba(79, 70, 229, 0.18), inset 0 1px 0 rgba(255,255,255,0.65)'
+              edition === 'puck'
+                ? 'var(--bn-puck-inset)'
+                : edition === 'broth'
+                  ? 'inset 0 1px 0 rgba(255,240,220,0.16), 0 8px 20px -10px var(--liq-glow)'
+                  : '0 8px 22px -10px rgba(79, 70, 229, 0.18), inset 0 1px 0 rgba(255,255,255,0.65)'
           }}
         >
           {tabs.map((t) => {

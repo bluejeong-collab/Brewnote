@@ -1,9 +1,37 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useBrew } from '../context/BrewContext';
+import { BROTH_LIQUID_PRESETS, DEFAULT_BROTH_LIQUID_COLOR } from '../data/defaults';
 import { computeDripSchedule, fmtNum, fmtTime, formatGrinderVal } from '../utils/brewCalc';
-import { BotanicalSprigSvg, DripperCarafeSvg, EditionCtaButton } from './EditionUi';
+import { normalizeHex } from '../utils/color';
+import { DripperCarafeSvg, EditionCtaButton, RollingClock } from './EditionUi';
 import { IconBell, IconBellOff, IconCheck, IconDroplet, IconPause, IconPlay, IconReset } from './Icons';
 import { TastingCard } from './TastingCard';
+
+const BROTH_BUBBLE_SPECS: Array<[number, number, number, number, number]> = [
+  [10, 6, 2.2, 0.1, 7],
+  [20, 8, 2.8, 0.6, -6],
+  [31, 5, 2.0, 1.1, 5],
+  [42, 9, 3.1, 0.3, -8],
+  [53, 6, 2.4, 1.5, 6],
+  [64, 7, 2.6, 0.8, -5],
+  [74, 5, 2.1, 1.8, 7],
+  [84, 8, 2.9, 0.4, -7],
+  [91, 6, 2.3, 1.2, 5],
+  [15, 5, 2.5, 1.9, -4],
+  [48, 7, 2.7, 2.1, 8],
+  [69, 6, 2.2, 1.4, -6]
+];
+
+const BrothWaveSvg: React.FC = () => (
+  <>
+    <svg viewBox="0 0 240 16" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0,8 Q30,0 60,8 T120,8 T180,8 T240,8 L240,16 L0,16 Z" fill="currentColor" />
+    </svg>
+    <svg viewBox="0 0 240 16" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0,8 Q30,0 60,8 T120,8 T180,8 T240,8 L240,16 L0,16 Z" fill="currentColor" />
+    </svg>
+  </>
+);
 
 interface UnifiedTimelineStep {
   idx: number;
@@ -1324,256 +1352,371 @@ export const TimerPanel: React.FC = () => {
   }
 
   // =========================================================================
-  // LAYOUT 3: NORDIC BOTANICAL STUDIO (PROPOSAL B-2)
-  // Concentric Emerald/Honey Dual Ring + Leaf Sprigs + Organic Wave Step Cards + 3-Tile Equipment Mini-Bento
+  // LAYOUT 3A: SOFT PUCK (EDITION D — from kids-time-manager)
+  // Neumorphic 3D Bevel Wells + Raised Puck Progress Thumb + Orange LED Step Tiles
   // =========================================================================
-  if (edition === 'botanical') {
-    const outerR = 78;
-    const innerR = 64;
-    const outerCirc = 2 * Math.PI * outerR;
-    const innerCirc = 2 * Math.PI * innerR;
-    const outerOffset = outerCirc * (1 - progress);
-    const innerOffset = innerCirc * (1 - curStepProgress);
-    const flavorPills =
-      activeBean && activeBean.flavorNotes.length > 0
-        ? activeBean.flavorNotes.slice(0, 3)
-        : ['플로럴', '시트러스', '허니'];
+  if (edition === 'puck') {
+    const pct = Math.min(100, Math.max(0, isAllFinished ? 100 : progress * 100));
 
     return (
-      <div className="space-y-2.5 min-w-0 max-w-full">
-        <section id="step6-timer-card" className="bn-card p-4 sm:p-5 space-y-4 min-w-0 max-w-full">
+      <div className="space-y-2.5 min-w-0 max-w-full bn-panel-enter">
+        <section id="step6-timer-card" className="bn-card p-4 sm:p-5 space-y-3.5 min-w-0 max-w-full">
           {/* Header */}
           <div className="flex items-center justify-between gap-2 min-w-0">
-            <div className="min-w-0">
-              <div className="text-[11px] font-bold uppercase tracking-[0.14em]" style={{ color: 'var(--bn-accent)' }}>
-                06 · BOTANICAL EXTRACTION
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.14em] text-[var(--bn-muted)]">
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{
+                    background: 'var(--bn-puck-led, #ff6a2b)',
+                    boxShadow: '0 0 7px var(--bn-puck-led, #ff6a2b)'
+                  }}
+                />
+                <span>06 · SOFT PUCK TIMER</span>
               </div>
-              <h2 className="text-base font-extrabold text-[var(--bn-ink)] truncate">{activeRecipe.title}</h2>
+              <h2 className="text-base font-extrabold text-[var(--bn-ink)] truncate mt-0.5">{activeRecipe.title}</h2>
+              <div className="text-[11.5px] text-[var(--bn-muted)] truncate">{equipmentLine}</div>
             </div>
             {statusPills}
           </div>
 
-          {/* 2-Zone Scandinavian Organic Bento */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
-            {/* Left Bento Card: Concentric Emerald & Honey Ring + Leaf Sprigs + Flavor Chips + Emerald CTA */}
-            <div
-              className="lg:col-span-5 rounded-3xl p-4 border flex flex-col items-center justify-between gap-3"
-              style={{
-                background: 'var(--bn-subcard)',
-                borderColor: 'var(--bn-border)'
-              }}
-            >
-              {/* Ring + Botanical Leaf Sprigs */}
-              <div className="relative flex items-center justify-center">
-                <span className="text-[var(--bn-accent)] -mr-2 pointer-events-none">
-                  <BotanicalSprigSvg className="w-7 h-16" />
-                </span>
-
-                <div className="relative w-[186px] h-[186px] flex items-center justify-center">
-                  <svg viewBox="0 0 186 186" className="w-full h-full">
-                    {/* Outer Track & Forest Emerald Progress */}
-                    <circle cx="93" cy="93" r={outerR} fill="none" stroke="var(--bn-border)" strokeWidth="8.5" />
-                    <circle
-                      cx="93"
-                      cy="93"
-                      r={outerR}
-                      fill="none"
-                      stroke="var(--bn-accent)"
-                      strokeWidth="8.5"
-                      strokeLinecap="round"
-                      strokeDasharray={outerCirc}
-                      strokeDashoffset={outerOffset}
-                      transform="rotate(-90 93 93)"
-                      className="transition-[stroke-dashoffset] duration-700 ease-linear"
-                    />
-                    {/* Inner Track & Warm Honey-Gold Step Progress */}
-                    <circle cx="93" cy="93" r={innerR} fill="none" stroke="var(--bn-border)" strokeWidth="4.5" opacity="0.6" />
-                    <circle
-                      cx="93"
-                      cy="93"
-                      r={innerR}
-                      fill="none"
-                      stroke="#e09f3e"
-                      strokeWidth="5"
-                      strokeLinecap="round"
-                      strokeDasharray={innerCirc}
-                      strokeDashoffset={innerOffset}
-                      transform="rotate(-90 93 93)"
-                      className="transition-[stroke-dashoffset] duration-700 ease-linear"
-                    />
-                  </svg>
-
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4 tabular">
-                    <div className="bn-hero-clock text-[34px] font-extrabold leading-none text-[var(--bn-ink)]">
-                      {fmtTime(s.elapsedSec)}
-                    </div>
-                    <div className="text-xs font-bold text-[var(--bn-muted)] mt-1">
-                      <strong style={{ color: 'var(--bn-ink)' }}>{currentVolumeNum}</strong> / {totalVolumeNum}
-                    </div>
-                    <div
-                      className={`text-[11px] font-extrabold mt-1 ${isNextSoon ? 'animate-pulse' : ''}`}
-                      style={{
-                        color: isAllFinished ? 'var(--bn-sage)' : isNextSoon ? 'var(--bn-warn)' : '#d48c24'
-                      }}
-                    >
-                      {isAllFinished ? '✓ 추출 완료' : `다음까지 ${fmtTime(curRemainingSec)}`}
-                    </div>
-                  </div>
+          {/* Inset 3D Bevel Hero Display Well */}
+          <div className="bn-puck-well p-4 space-y-3.5 tabular">
+            <div className="flex items-end justify-between gap-3 flex-wrap">
+              <div className="min-w-0">
+                <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[var(--bn-muted)]">
+                  목표 {targetTimeText} · {formatGrinderVal(activeGrinder, s.grinderValue)}
                 </div>
-
-                <span className="text-[var(--bn-accent)] -ml-2 pointer-events-none">
-                  <BotanicalSprigSvg className="w-7 h-16" flip />
-                </span>
+                <div className="bn-hero-clock text-[42px] sm:text-[48px] font-black leading-none tracking-tight text-[var(--bn-ink)] mt-1">
+                  {fmtTime(s.elapsedSec)}
+                </div>
               </div>
-
-              {/* Active Bean Flavor Note Pills (Matches `[Floral] [Citrus] [Honey]` in Proposal B) */}
-              <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                {flavorPills.map((note, idx) => (
-                  <span
-                    key={idx}
-                    className="px-2.5 py-0.5 rounded-full text-[11px] font-bold"
-                    style={{
-                      background: idx % 2 === 1 ? 'rgba(224, 159, 62, 0.18)' : 'var(--bn-accent-soft)',
-                      color: idx % 2 === 1 ? '#b87414' : 'var(--bn-accent)'
-                    }}
-                  >
-                    {note}
-                  </span>
-                ))}
-              </div>
-
-              {/* Full-Pill Forest Emerald CTA with Honey-Gold Pulse Dot */}
-              <div className="w-full space-y-2">
-                <EditionCtaButton
-                  onClick={handleStartOrPause}
-                  fullWidth
-                  size="lg"
-                  activePulse={s.timerRunning}
+              <div className="text-right min-w-0">
+                <div
+                  className={`text-sm font-extrabold ${isNextSoon ? 'animate-pulse' : ''}`}
+                  style={{
+                    color: isAllFinished
+                      ? 'var(--bn-sage)'
+                      : isNextSoon
+                        ? 'var(--bn-warn)'
+                        : 'var(--bn-puck-led, #ff6a2b)'
+                  }}
                 >
-                  <span>{startBtnLabel}</span>
-                </EditionCtaButton>
-                <div className="flex items-center justify-center gap-1.5">{secondaryActionButtons}</div>
+                  {isAllFinished ? '✓ 추출 완료' : `남은 ${fmtTime(curRemainingSec)}`}
+                </div>
+                <div className="text-xs font-bold text-[var(--bn-muted)] mt-1">
+                  <strong style={{ color: 'var(--bn-ink)' }}>{currentVolumeNum}</strong> / {totalVolumeNum}
+                </div>
+                <div className="text-[11px] font-semibold text-[var(--bn-dim)] mt-0.5">
+                  {Math.round(pct)}% 진행
+                </div>
               </div>
             </div>
 
-            {/* Right Bento Stack: Organic Sine-Wave Step Cards + 3-Tile Equipment Mini-Bento */}
-            <div className="lg:col-span-7 flex flex-col justify-between gap-2.5 min-w-0">
-              <div className="space-y-2">
-                {timelineItems.map((it) => (
+            {/* Soft Puck Progress Bar with Circular Raised Thumb Cap */}
+            <div className="bn-puck-progress-track">
+              <div className="bn-puck-progress-fill" style={{ width: `${Math.max(hasStarted ? 4 : 0, pct)}%` }} />
+            </div>
+          </div>
+
+          {/* Active Pour / Extraction Guide Well */}
+          <div className="bn-puck-well px-3.5 py-3">{brewingMethodContent}</div>
+
+          {/* Bevel Step Tiles (Inset when Active/Done, Raised when Pending) */}
+          {timelineItems.length > 0 && (
+            <div
+              className="grid gap-2 tabular"
+              style={{ gridTemplateColumns: `repeat(${timelineItems.length}, minmax(0, 1fr))` }}
+            >
+              {timelineItems.map((it) => (
+                <div
+                  key={it.idx}
+                  className="rounded-2xl px-1.5 py-2.5 text-center transition-all min-w-0 border"
+                  style={{
+                    background: it.isCur || it.isDone ? 'var(--bn-subcard)' : 'var(--bn-surface)',
+                    borderColor: it.isCur
+                      ? 'var(--bn-puck-led, #ff6a2b)'
+                      : it.isDone
+                        ? 'var(--bn-sage)'
+                        : 'var(--bn-border)',
+                    boxShadow: it.isCur || it.isDone ? 'var(--bn-puck-inset)' : 'var(--bn-puck-raised)'
+                  }}
+                >
+                  <div className="flex items-center justify-center gap-1">
+                    {it.isCur && (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{
+                          background: 'var(--bn-puck-led, #ff6a2b)',
+                          boxShadow: '0 0 6px var(--bn-puck-led, #ff6a2b)'
+                        }}
+                      />
+                    )}
+                    <span
+                      className="bn-step-clock text-xs sm:text-[13.5px] font-black leading-none whitespace-nowrap"
+                      style={{ color: it.isDone ? 'var(--bn-sage)' : 'var(--bn-ink)' }}
+                    >
+                      {it.isDone ? `✓${fmtTime(it.startSec)}` : fmtTime(it.startSec)}
+                    </span>
+                  </div>
                   <div
-                    key={it.idx}
-                    className="relative overflow-hidden rounded-2xl px-3.5 py-2.5 border transition-all"
+                    className="text-[11px] font-extrabold whitespace-nowrap mt-1"
                     style={{
-                      background: 'var(--bn-subcard)',
-                      borderColor: it.isCur ? 'var(--bn-accent-border)' : 'var(--bn-border)'
+                      color: it.isDone
+                        ? 'var(--bn-sage)'
+                        : it.isCur
+                          ? 'var(--bn-puck-led, #ff6a2b)'
+                          : 'var(--bn-muted)'
                     }}
                   >
-                    {/* Organic Sine-Wave Horizon SVG Across Bottom of Each Step Card (Proposal B Signature) */}
-                    <svg
-                      viewBox="0 0 320 34"
-                      preserveAspectRatio="none"
-                      aria-hidden="true"
-                      className={`pointer-events-none absolute inset-x-0 bottom-0 h-6 ${
-                        it.isCur ? 'w-[200%] bn-wave-drift' : 'w-full'
-                      }`}
+                    {it.mainVal}
+                  </div>
+                  <div className="text-[10px] text-[var(--bn-muted)] font-medium truncate mt-0.5">{it.shortLabel}</div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Action Buttons */}
+          <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
+            <EditionCtaButton
+              onClick={handleStartOrPause}
+              size="lg"
+              activePulse={s.timerRunning}
+              className="flex-1 min-w-[156px]"
+            >
+              {s.timerRunning ? <IconPause size={14} /> : <IconPlay size={14} />}
+              <span>{startBtnLabel}</span>
+            </EditionCtaButton>
+            {secondaryActionButtons}
+          </div>
+
+          {collapsibleDetailsAndEspressoExtras}
+        </section>
+
+        <TastingCard />
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // LAYOUT 3B: SMOKED BROTH (EDITION E — from kids-time-manager brothTimer.js)
+  // Smoked Glass Coffee Liquid Vessel (Waves + Bubbles + Steam) + Rolling Counter Digits
+  // =========================================================================
+  if (edition === 'broth') {
+    const liqHex = normalizeHex(state.brothLiquidColor) || DEFAULT_BROTH_LIQUID_COLOR;
+    const liqMeta = BROTH_LIQUID_PRESETS.find((p) => p.hex.toUpperCase() === liqHex);
+    const liqLabel = liqMeta?.label || liqHex;
+    const rawPct = isAllFinished ? 100 : progress * 100;
+    // Keep top meniscus wave visible even at 0% idle and 100% finished
+    const vesselFillPct = hasStarted ? Math.min(94, Math.max(12, 12 + rawPct * 0.82)) : 14;
+
+    return (
+      <div className="space-y-2.5 min-w-0 max-w-full bn-panel-enter">
+        <section id="step6-timer-card" className="bn-card p-3.5 sm:p-5 space-y-3.5 min-w-0 max-w-full">
+          {/* Smoked Glass Coffee Liquid Vessel */}
+          <div className={`broth-vessel ${s.timerRunning ? 'is-running' : ''}`}>
+            {/* Rising Coffee Liquid Layer with Dual SVG Waves & Bubbles */}
+            <div className="broth-liquid" style={{ '--broth-level': `${vesselFillPct.toFixed(1)}%` } as React.CSSProperties}>
+              <div className="broth-wave-track is-back">
+                <BrothWaveSvg />
+              </div>
+              <div className="broth-wave-track">
+                <BrothWaveSvg />
+              </div>
+              {BROTH_BUBBLE_SPECS.map(([bx, bs, bd, bdelay, bsway], idx) => (
+                <span
+                  key={idx}
+                  className="broth-bubble"
+                  style={
+                    {
+                      '--bx': `${bx}%`,
+                      '--bs': `${bs}px`,
+                      '--bd': `${bd}s`,
+                      '--bdelay': `${bdelay}s`,
+                      '--bsway': `${bsway}px`
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+            </div>
+
+            {/* Warm Rising Steam Wisps */}
+            <span className="broth-steam" style={{ '--sx': '20%', '--sdelay': '0s' } as React.CSSProperties} />
+            <span className="broth-steam" style={{ '--sx': '54%', '--sdelay': '1.2s' } as React.CSSProperties} />
+            <span className="broth-steam" style={{ '--sx': '80%', '--sdelay': '2.1s' } as React.CSSProperties} />
+
+            {/* Foreground Readouts & Controls */}
+            <div className="relative z-10 space-y-3.5">
+              <div className="flex items-start justify-between gap-2 flex-wrap">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="broth-tag-pill">
+                      {isDrip ? activeDripper.name : activeMachine.name} · {liqLabel}
+                    </span>
+                    <span className="text-[11px] font-semibold text-white/80 tabular">
+                      {s.tempC}°C · {formatGrinderVal(activeGrinder, s.grinderValue)}
+                    </span>
+                  </div>
+                  <h2 className="text-base sm:text-lg font-extrabold text-white truncate mt-1 drop-shadow">
+                    {activeRecipe.title}
+                  </h2>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {(wakeLockActive || (s.timerRunning && wakeLockSupported)) && (
+                    <span
+                      className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-1 rounded-full border border-emerald-300/40 bg-emerald-950/60 text-emerald-300"
+                      title="추출·기록 단계 화면 켜짐 유지 중"
                     >
-                      <path
-                        d="M0 18 C 55 28, 105 6, 160 16 C 215 26, 265 6, 320 16 L 320 34 L 0 34 Z"
-                        fill={
-                          it.isDone
-                            ? 'color-mix(in srgb, var(--bn-sage) 24%, transparent)'
-                            : it.isCur
-                              ? 'color-mix(in srgb, var(--bn-accent) 24%, transparent)'
-                              : 'color-mix(in srgb, var(--bn-accent) 10%, transparent)'
-                        }
-                      />
-                      <path
-                        d="M0 18 C 55 28, 105 6, 160 16 C 215 26, 265 6, 320 16"
-                        fill="none"
-                        stroke={it.isDone ? 'var(--bn-sage)' : 'var(--bn-accent)'}
-                        strokeWidth={it.isCur ? '1.8' : '1.1'}
-                        opacity={it.isDone || it.isCur ? 0.85 : 0.35}
-                      />
-                    </svg>
-
-                    <div className="relative z-10 flex items-center justify-between gap-2 tabular">
-                      <div className="flex items-baseline gap-2">
-                        <span
-                          className="bn-step-clock text-[15.5px] font-extrabold"
-                          style={{ color: it.isDone ? 'var(--bn-sage)' : 'var(--bn-ink)' }}
-                        >
-                          {it.isDone ? `✓ ${fmtTime(it.startSec)}` : fmtTime(it.startSec)}
-                        </span>
-                        <span
-                          className="text-xs sm:text-[13px] font-extrabold"
-                          style={{ color: it.isDone ? 'var(--bn-sage)' : it.isCur ? 'var(--bn-accent)' : 'var(--bn-muted)' }}
-                        >
-                          {it.mainVal}
-                        </span>
-                      </div>
-                      <span className="text-xs sm:text-[13px] font-bold text-[var(--bn-ink)] truncate">
-                        {it.shortLabel}
-                      </span>
-                    </div>
-                  </div>
-                ))}
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                      <span>켜짐</span>
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={toggleSound}
+                    className="broth-glass-btn !py-1 !px-2.5 inline-flex items-center gap-1 text-xs"
+                    aria-label="단계 알림음 전환"
+                  >
+                    {state.soundOn ? <IconBell size={13} /> : <IconBellOff size={13} />}
+                    <span>{state.soundOn ? 'ON' : 'OFF'}</span>
+                  </button>
+                </div>
               </div>
 
-              {/* Current Active Pouring Tip Strip */}
-              <div
-                className="rounded-2xl px-3.5 py-2.5 border"
-                style={{
-                  background: 'var(--bn-accent-soft)',
-                  borderColor: 'var(--bn-accent-border)'
-                }}
-              >
-                {brewingMethodContent}
+              {/* Hero Rolling Counter Clock + Fill % & Volume */}
+              <div className="flex items-end justify-between gap-3 flex-wrap pt-1 tabular">
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-white/75">
+                    목표 {targetTimeText} · {nextStartHeadline}
+                  </div>
+                  <RollingClock
+                    value={fmtTime(s.elapsedSec)}
+                    className="bn-hero-clock text-[44px] sm:text-[52px] font-black tracking-tight text-white mt-1 [text-shadow:0_2px_12px_rgba(0,0,0,0.48)]"
+                  />
+                </div>
+                <div className="text-right">
+                  <div
+                    className={`text-sm font-extrabold drop-shadow ${isNextSoon ? 'animate-pulse' : ''}`}
+                    style={{
+                      color: isAllFinished ? '#6ee7b7' : isNextSoon ? '#fde047' : 'var(--liq-top)'
+                    }}
+                  >
+                    {isAllFinished ? '✓ 추출 완료' : `남은 ${fmtTime(curRemainingSec)}`}
+                  </div>
+                  <div className="text-xs font-bold text-white/90 mt-1 [text-shadow:0_1px_4px_rgba(0,0,0,0.5)]">
+                    <strong className="text-white">{currentVolumeNum}</strong> / {totalVolumeNum}
+                  </div>
+                  <div className="text-[11px] font-semibold text-white/75 mt-0.5 [text-shadow:0_1px_4px_rgba(0,0,0,0.5)]">
+                    {Math.round(rawPct)}% 채워짐
+                  </div>
+                </div>
               </div>
 
-              {/* 3-Column Equipment Mini-Bento (Dripper Sketch | 93°C Wave | Grinder Clicks — Proposal B 1:1) */}
-              <div className="grid grid-cols-3 gap-2">
-                <div
-                  className="rounded-2xl p-2.5 border flex flex-col items-center justify-center text-center"
-                  style={{ background: 'var(--bn-subcard)', borderColor: 'var(--bn-border)' }}
+              {/* Primary Liquid CTA + Frosted Glass Controls */}
+              <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+                <EditionCtaButton
+                  onClick={handleStartOrPause}
+                  size="lg"
+                  activePulse={s.timerRunning}
+                  className="flex-1 min-w-[150px]"
                 >
-                  <DripperCarafeSvg className="w-8 h-10 text-[var(--bn-accent)]" />
-                  <span className="text-[11px] font-bold text-[var(--bn-ink)] truncate w-full mt-0.5">
-                    {isDrip ? activeDripper.name : activeMachine.name}
-                  </span>
-                </div>
-                <div
-                  className="rounded-2xl p-2.5 border flex flex-col items-center justify-center text-center tabular"
-                  style={{ background: 'var(--bn-subcard)', borderColor: 'var(--bn-border)' }}
-                >
-                  <div className="text-xl font-extrabold text-[var(--bn-ink)] leading-none">{s.tempC}°C</div>
-                  <svg viewBox="0 0 64 14" className="w-12 h-3 mt-1.5" aria-hidden="true">
-                    <path
-                      d="M2 9 C 16 2, 28 13, 42 7 C 52 3, 58 8, 62 6"
-                      fill="none"
-                      stroke="var(--bn-accent)"
-                      strokeWidth="1.6"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                  <span className="text-[10.5px] font-semibold text-[var(--bn-muted)] mt-0.5">
-                    {s.isIced ? 'ICE 추출' : '추출 수온'}
-                  </span>
-                </div>
-                <div
-                  className="rounded-2xl p-2.5 border flex flex-col justify-center text-left min-w-0"
-                  style={{ background: 'var(--bn-subcard)', borderColor: 'var(--bn-border)' }}
-                >
-                  <div className="text-xs font-extrabold text-[var(--bn-ink)] tabular truncate">
-                    {formatGrinderVal(activeGrinder, s.grinderValue)}
-                  </div>
-                  <div className="text-[11px] text-[var(--bn-muted)] truncate mt-0.5">{activeGrinder.name}</div>
-                  <div className="text-[10.5px] font-bold mt-0.5" style={{ color: 'var(--bn-accent)' }}>
-                    {s.doseG}g · 1:{s.ratio}
-                  </div>
+                  {s.timerRunning ? <IconPause size={14} /> : <IconPlay size={14} />}
+                  <span>{startBtnLabel}</span>
+                </EditionCtaButton>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {!isDrip && s.timerRunning && (
+                    <button
+                      type="button"
+                      onClick={markPreInfusion}
+                      className="broth-glass-btn inline-flex items-center gap-1"
+                      title="첫 방울(PI) 시점 기록"
+                    >
+                      <IconDroplet size={14} />
+                      <span>PI</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={finishBrew}
+                    className={`broth-glass-btn inline-flex items-center gap-1 ${
+                      s.timerFinished && !s.timerRunning ? 'is-active' : ''
+                    }`}
+                    title="타이머만 종료하고 맛 피드백 작성"
+                  >
+                    <IconCheck size={14} />
+                    <span>{s.timerFinished && !s.timerRunning ? '완료됨' : '추출 완료'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleReset}
+                    className="broth-glass-btn inline-flex items-center justify-center !px-2.5"
+                    title="타이머 초기화"
+                    aria-label="타이머 초기화"
+                  >
+                    <IconReset size={14} />
+                  </button>
                 </div>
               </div>
             </div>
           </div>
+
+          {/* High-Contrast Brewing Guide Strip Outside Liquid Vessel */}
+          <div className="bn-subcard px-3.5 py-3">{brewingMethodContent}</div>
+
+          {/* Liquid-Filled Horizontal Step Progress Cards */}
+          {timelineItems.length > 0 && (
+            <div
+              className="grid gap-2 tabular"
+              style={{ gridTemplateColumns: `repeat(${timelineItems.length}, minmax(0, 1fr))` }}
+            >
+              {timelineItems.map((it) => (
+                <div
+                  key={it.idx}
+                  className="relative overflow-hidden rounded-2xl px-1.5 py-2.5 border text-center transition-all min-w-0"
+                  style={{
+                    borderColor: it.isCur
+                      ? 'var(--bn-accent-border)'
+                      : it.isDone
+                        ? 'color-mix(in srgb, var(--bn-sage) 48%, transparent)'
+                        : 'var(--bn-border)',
+                    background: 'var(--bn-subcard)'
+                  }}
+                >
+                  {it.segPct > 0 && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 left-0 transition-[width] duration-700 ease-linear"
+                      style={{
+                        width: `${it.segPct}%`,
+                        background: it.isDone
+                          ? 'linear-gradient(90deg, color-mix(in srgb, var(--bn-sage) 18%, transparent), color-mix(in srgb, var(--bn-sage) 30%, transparent))'
+                          : 'linear-gradient(90deg, color-mix(in srgb, var(--liq-base) 20%, transparent), color-mix(in srgb, var(--liq-top) 36%, transparent))',
+                        borderRight: it.isCur && it.segPct < 99.5 ? '2px solid var(--liq-base)' : undefined
+                      }}
+                    />
+                  )}
+                  <div className="relative z-10 min-w-0">
+                    <div
+                      className="bn-step-clock text-xs sm:text-[13.5px] font-black leading-none whitespace-nowrap"
+                      style={{ color: it.isDone ? 'var(--bn-sage)' : 'var(--bn-ink)' }}
+                    >
+                      {it.isDone ? `✓${fmtTime(it.startSec)}` : fmtTime(it.startSec)}
+                    </div>
+                    <div
+                      className="text-[11px] font-extrabold whitespace-nowrap mt-1"
+                      style={{
+                        color: it.isDone ? 'var(--bn-sage)' : it.isCur ? 'var(--bn-accent)' : 'var(--bn-muted)'
+                      }}
+                    >
+                      {it.mainVal}
+                    </div>
+                    <div className="text-[10px] text-[var(--bn-muted)] font-medium truncate mt-0.5">{it.shortLabel}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
           {collapsibleDetailsAndEspressoExtras}
         </section>

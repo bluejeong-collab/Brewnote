@@ -1,7 +1,8 @@
 import type { AppState, PourMethodId } from '../types';
-import { createDefaultState, STORAGE_KEY } from '../data/defaults';
+import { createDefaultState, DEFAULT_BROTH_LIQUID_COLOR, STORAGE_KEY } from '../data/defaults';
 import { DRIPPERS, POUR_METHODS } from '../data/equipment';
 import { computeRecommendedTempC, getRecipeGrindSpec } from './brewCalc';
+import { normalizeHex } from './color';
 
 const DEFAULTS_MIGRATION_V2_KEY = 'brewnote_defaults_20261218_v3';
 const DEFAULTS_MIGRATION_V4_KEY = 'brewnote_defaults_20261218_v4';
@@ -61,9 +62,10 @@ export function mergeAndMigrateState(parsed: Partial<AppState> | null | undefine
   if (!merged.fontFamily || !['default', 'system'].includes(merged.fontFamily)) {
     merged.fontFamily = 'default';
   }
-  if (!merged.designEdition || !['lumina', 'atelier', 'botanical', 'chrono', 'kinetic'].includes(merged.designEdition)) {
+  if (!merged.designEdition || !['lumina', 'atelier', 'chrono', 'kinetic', 'puck', 'broth'].includes(merged.designEdition)) {
     merged.designEdition = 'lumina';
   }
+  merged.brothLiquidColor = normalizeHex(merged.brothLiquidColor) || DEFAULT_BROTH_LIQUID_COLOR;
   if (!merged.themeMode || !['system', 'dark', 'light'].includes(merged.themeMode)) {
     merged.themeMode = 'system';
   }

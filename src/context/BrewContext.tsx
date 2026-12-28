@@ -25,7 +25,7 @@ import type {
   TabId,
   ThemeMode
 } from '../types';
-import { DESIGN_EDITIONS } from '../data/defaults';
+import { DEFAULT_BROTH_LIQUID_COLOR, DESIGN_EDITIONS } from '../data/defaults';
 import { DRIPPERS, POUR_METHODS } from '../data/equipment';
 import { DEFAULT_RECIPES } from '../data/recipes';
 import { loadState, mergeAndMigrateState, saveState } from '../utils/storage';
@@ -102,6 +102,7 @@ interface BrewContextValue {
 
   // Actions
   setDesignEdition: (edition: DesignEditionId) => void;
+  setBrothLiquidColor: (hex: string) => void;
   setAccent: (accent: AccentPresetId) => void;
   setCustomAccentHex: (hex: string) => void;
   setFontSize: (size: FontSizeMode) => void;
@@ -532,6 +533,7 @@ function applyBeanDialInMut(draft: AppState, bean: Bean): boolean {
 function getSyncFingerprint(s: AppState): string {
   return JSON.stringify({
     designEdition: s.designEdition || 'lumina',
+    brothLiquidColor: s.brothLiquidColor || DEFAULT_BROTH_LIQUID_COLOR,
     accent: s.accent,
     customAccentHex: s.customAccentHex,
     fontSize: s.fontSize,
@@ -1024,6 +1026,13 @@ export const BrewProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       const meta = DESIGN_EDITIONS.find((e) => e.id === edition);
       showToast(`${meta?.name || edition} 디자인 에디션이 적용되었습니다`);
+    },
+    setBrothLiquidColor: (rawHex) => {
+      const valid = normalizeHex(rawHex);
+      if (!valid) return;
+      updateState((d) => {
+        d.brothLiquidColor = valid;
+      });
     },
     setAccent: (accent) =>
       updateState((d) => {
